@@ -40,9 +40,11 @@ from steward.state import (
     BlockedOn,
     Derivation,
     Interval,
+    Reply,
     WorkflowState,
     current,
     fold,
+    last_reply,
     summarise,
 )
 
@@ -372,6 +374,75 @@ def test_every_interval_carries_its_derivation(
         for interval in fold(events):
             assert isinstance(interval, Interval)
             assert interval.derivation in set(Derivation)
+
+
+def _by(login: str, kind: EventKind, minute: int) -> Event:
+    payload = (
+        ReviewPayload(PullRequestReviewState.COMMENTED)
+        if kind is EventKind.REVIEW
+        else None
+    )
+    return replace(_event(kind, minute, payload), actor=login)
+
+
+OPENED_BY_ADA = _by("ada", EventKind.OPENED, 0)
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        _by("grace", EventKind.LABELED, 1),
+        _by("grace", EventKind.ASSIGNED, 1),
+        _by("grace", EventKind.FORCE_PUSHED, 1),
+        _by("passerby", EventKind.COMMENT, 1),
+        _by("ada", EventKind.COMMENT, 1),
+    ],
+)
+def test_only_a_maintainers_comment_or_review_is_a_reply(event: Event) -> None:
+    # ada is a maintainer too. The case where she comments checks that a
+    # maintainer's comment on their own pull request is not a reply.
+    assert last_reply([OPENED_BY_ADA, event], {"ada", "grace"}) is None
+
+
+@pytest.mark.parametrize("kind", [EventKind.COMMENT, EventKind.REVIEW])
+def test_the_latest_reply_is_the_one_kept(kind: EventKind) -> None:
+    second = _by("linus", kind, 3)
+    events = [OPENED_BY_ADA, _by("grace", EventKind.COMMENT, 1), second]
+    assert last_reply(events, {"grace", "linus"}) == Reply("linus", second.occurred_at)
+
+
+@pytest.mark.parametrize(
+    ("event", "counts"),
+    [
+        (_by("ada", EventKind.COMMENT, 2), True),
+        (_by("ada", EventKind.FORCE_PUSHED, 2), True),
+        (replace(_event(EventKind.COMMIT, 2), actor=None, actor_type=None), True),
+        (_by("grace", EventKind.FORCE_PUSHED, 2), False),
+        (_by("passerby", EventKind.COMMENT, 2), False),
+        (_by("ada", EventKind.LABELED, 2), False),
+    ],
+)
+def test_the_authors_activity_after_a_reply_is_dated(
+    event: Event, counts: bool
+) -> None:
+    later = _by("ada", EventKind.COMMENT, 5)
+    events = [OPENED_BY_ADA, _by("grace", EventKind.COMMENT, 1), event, later]
+    reply = last_reply(events, {"grace"})
+    assert reply is not None
+    first = event if counts else later
+    assert reply.author_active_at == first.occurred_at
+
+
+def test_a_new_reply_clears_the_authors_earlier_activity() -> None:
+    events = [
+        OPENED_BY_ADA,
+        _by("grace", EventKind.COMMENT, 1),
+        _by("ada", EventKind.COMMENT, 2),
+        _by("grace", EventKind.COMMENT, 3),
+    ]
+    reply = last_reply(events, {"grace"})
+    assert reply is not None
+    assert reply.author_active_at is None
 
 
 def test_the_title_folds_from_the_log(by_number: dict[int, list[Event]]) -> None:

@@ -21,7 +21,7 @@ from githubkit import GitHub
 
 from steward.api import _sized, app
 from steward.normalize import events_for_pull_request
-from steward.store import repository_id, write
+from steward.store import replace_maintainers, repository_id, write
 
 FIXTURE = Path(__file__).parent / "data" / "precogly_rest_timeline.json"
 TIMELINE = re.compile(r"^/repos/precogly/precogly/issues/(\d+)/timeline$")
@@ -141,6 +141,24 @@ def test_rules_answer_for_untriaged_pull_requests(
         row = rows[number]
         assert row["derivation"] == "POLICY"
         assert row["blocked_on"] == ("NOBODY" if row["author_is_bot"] else "REVIEWER")
+
+
+def test_a_row_names_the_last_maintainer_to_reply(
+    client: TestClient, db: sqlite3.Connection
+) -> None:
+    url = "/api/repositories/precogly/precogly/pulls?open_only=false"
+    rows = client.get(url).json()
+    assert all(not r["maintainers_known"] and r["reply"] is None for r in rows)
+
+    repo = repository_id(db, "precogly", "precogly", "R_kgDOabc")
+    replace_maintainers(db, repo, {"AlvinKuruvilla", "vikram-s-narayan"})
+    rows = client.get(url).json()
+    assert all(r["maintainers_known"] for r in rows)
+    replies = [r for r in rows if r["reply"]]
+    assert replies, "the recording has no maintainer reply to check"
+    for row in replies:
+        assert row["reply"]["by"] in {"AlvinKuruvilla", "vikram-s-narayan"}
+        assert row["reply"]["by"] != row["author"]
 
 
 def test_a_broken_rule_file_is_reported(client: TestClient, tmp_path: Path) -> None:

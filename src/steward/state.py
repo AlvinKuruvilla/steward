@@ -9,8 +9,8 @@ check runs and mergeability, and ingestion pulls neither.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
@@ -233,6 +233,61 @@ def _opened_as_draft(ordered: Sequence[Event]) -> bool:
         isinstance(event.payload, OpenedPayload) and event.payload.draft
         for event in ordered
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """A maintainer's latest comment or review on a pull request they did not open."""
+
+    by: str
+    at: datetime
+    # The author's first activity after the reply. `None` if there is none.
+    author_active_at: datetime | None = None
+
+
+# What an author does that a maintainer may need to look at.
+_AUTHOR_ACTIVITY = frozenset(
+    {
+        EventKind.COMMENT,
+        EventKind.REVIEW,
+        EventKind.REVIEW_REQUESTED,
+        EventKind.READY_FOR_REVIEW,
+        EventKind.REOPENED,
+        EventKind.FORCE_PUSHED,
+    }
+)
+
+
+def last_reply(events: Iterable[Event], maintainers: Collection[str]) -> Reply | None:
+    """The latest maintainer reply, or `None` if no maintainer has replied.
+
+    Labels, assignments and pushes are not replies, because none of them tells
+    the author anything in words. A maintainer's comments on their own pull
+    request are not replies either.
+    """
+    ordered = sorted(events, key=lambda event: event.occurred_at)
+    author, _ = _author(ordered, _NO_RULES)
+
+    reply: Reply | None = None
+    for event in ordered:
+        if (
+            event.kind in (EventKind.COMMENT, EventKind.REVIEW)
+            and event.actor is not None
+            and event.actor != author
+            and event.actor in maintainers
+        ):
+            reply = Reply(event.actor, event.occurred_at)
+        elif reply is None or reply.author_active_at is not None:
+            continue
+        # GitHub's timeline gives a commit no actor, so every commit counts as
+        # the author's, including a maintainer's merge of the base branch.
+        elif event.kind is EventKind.COMMIT or (
+            event.kind in _AUTHOR_ACTIVITY
+            and author is not None
+            and event.actor == author
+        ):
+            reply = replace(reply, author_active_at=event.occurred_at)
+    return reply
 
 
 @dataclass(frozen=True, slots=True)
