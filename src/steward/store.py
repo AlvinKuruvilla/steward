@@ -16,6 +16,7 @@ import sqlite3
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
+from steward.holds import Condition, Hold, PullClosed, Tag, Tagged, Version
 from steward.model import (
     ActorType,
     Event,
@@ -140,6 +141,88 @@ def read_maintainers(
             "SELECT login FROM maintainers WHERE repo_id = ?", (row[0],)
         )
     )
+
+
+def replace_tags(conn: sqlite3.Connection, repo_id: int, tags: Iterable[Tag]) -> None:
+    """Replace the repository's tags with `tags`."""
+    rows = [(repo_id, tag.name, _timestamp(tag.dated_at)) for tag in tags]
+    with conn:
+        conn.execute("DELETE FROM tags WHERE repo_id = ?", (repo_id,))
+        conn.executemany(
+            "INSERT INTO tags (repo_id, name, dated_at) VALUES (?, ?, ?)", rows
+        )
+
+
+def read_tags(conn: sqlite3.Connection, owner: str, name: str) -> list[Tag]:
+    """The repository's tags as of its last sync."""
+    return [
+        Tag(tag, _moment(dated_at))
+        for tag, dated_at in conn.execute(
+            "SELECT t.name, t.dated_at FROM tags t "
+            "JOIN repositories r ON r.id = t.repo_id "
+            "WHERE r.owner = ? AND r.name = ?",
+            (owner, name),
+        )
+    ]
+
+
+# REPLACE deletes the old row first, so `placed_at` takes its default again,
+# which dates a changed hold from the change.
+PLACE_HOLD = """
+INSERT OR REPLACE INTO holds (
+    repo_id, subject_number,
+    until_package, until_major, until_minor, until_patch, until_pull
+)
+SELECT id, ?, ?, ?, ?, ?, ? FROM repositories WHERE owner = ? AND name = ?
+"""
+
+
+def place_hold(
+    conn: sqlite3.Connection, owner: str, name: str, number: int, until: Condition
+) -> None:
+    """Hold a pull request, in place of any hold already on it.
+
+    Raises `LookupError` for a repository that has not been synced.
+    """
+    columns: tuple[str | int | None, ...]
+    if isinstance(until, Tagged):
+        version = until.version
+        columns = (until.package, version.major, version.minor, version.patch, None)
+    else:
+        columns = (None, None, None, None, until.number)
+    with conn:
+        placed = conn.execute(PLACE_HOLD, (number, *columns, owner, name)).rowcount
+    if not placed:
+        raise LookupError(f"{owner}/{name} has not been synced")
+
+
+def clear_hold(conn: sqlite3.Connection, owner: str, name: str, number: int) -> None:
+    """Remove a pull request's hold, if it has one."""
+    with conn:
+        conn.execute(
+            "DELETE FROM holds WHERE subject_number = ? AND repo_id = "
+            "(SELECT id FROM repositories WHERE owner = ? AND name = ?)",
+            (number, owner, name),
+        )
+
+
+def read_holds(conn: sqlite3.Connection, owner: str, name: str) -> dict[int, Hold]:
+    """Every hold in the repository by pull request number, lifted ones included."""
+    holds: dict[int, Hold] = {}
+    for number, package, major, minor, patch, pull, placed_at in conn.execute(
+        "SELECT h.subject_number, h.until_package, h.until_major, h.until_minor, "
+        "h.until_patch, h.until_pull, h.placed_at FROM holds h "
+        "JOIN repositories r ON r.id = h.repo_id "
+        "WHERE r.owner = ? AND r.name = ?",
+        (owner, name),
+    ):
+        until: Condition = (
+            PullClosed(pull)
+            if pull is not None
+            else Tagged(package, Version(major, minor, patch))
+        )
+        holds[number] = Hold(until, _moment(placed_at))
+    return holds
 
 
 SELECT_EVENTS = """

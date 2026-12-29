@@ -46,9 +46,11 @@ def test_apply_creates_the_schema(conn: sqlite3.Connection) -> None:
     assert [m.version for m in ran] == [m.version for m in migrations()]
     assert _tables(conn) == {
         "events",
+        "holds",
         "maintainers",
         "repositories",
         "schema_migrations",
+        "tags",
     }
 
 
