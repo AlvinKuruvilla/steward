@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from githubkit import GitHub
 from githubkit_schemas.latest.models import Collaborator, PullRequestSimple
 
-from steward.model import Event
-from steward.normalize import events_for_pull_request, opened_id
+from steward.model import Event, SubjectType
+from steward.normalize import cross_reference_id, events_for_pull_request, opened_id
 
 # GitHub's maximum.
 PAGE = 100
@@ -105,6 +106,29 @@ class Text:
     notes: list[Note]
 
 
+@dataclass(frozen=True, slots=True)
+class Reference:
+    """The issue or pull request a mention was made in, as it is now."""
+
+    # `owner/name`, which can differ from the repository being read.
+    repository: str
+    number: int
+    title: str
+    url: str
+    is_pull_request: bool
+    # `open`, `draft`, `merged` or `closed` for a pull request. `open`,
+    # `completed`, `not_planned` or `duplicate` for an issue.
+    state: str
+
+
+@dataclass(frozen=True, slots=True)
+class Conversation:
+    """A pull request's texts and mentions, each keyed by `Event.source_id`."""
+
+    texts: dict[str, Text]
+    references: dict[str, Reference]
+
+
 # Adds `body_html`: the Markdown as GitHub renders it, with mentions and issue
 # numbers linked. Uploaded images get signed URLs that expire within minutes.
 _WITH_HTML = {"Accept": "application/vnd.github.full+json"}
@@ -120,8 +144,31 @@ def _reactions(item: dict[str, Any]) -> dict[str, int]:
     }
 
 
-async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str, Text]:
-    """The text behind a pull request's events, keyed by `Event.source_id`.
+def _reference(source: dict[str, Any]) -> Reference:
+    pull_request = source.get("pull_request")
+    state = source["state"]
+    if pull_request and pull_request.get("merged_at"):
+        state = "merged"
+    elif pull_request and state == "open" and source.get("draft"):
+        state = "draft"
+    elif not pull_request and state == "closed":
+        # Issues closed before GitHub had reasons carry none. GitHub shows those
+        # as completed.
+        state = source.get("state_reason") or "completed"
+    return Reference(
+        repository=source["repository"]["full_name"],
+        number=source["number"],
+        title=source["title"],
+        url=source["html_url"],
+        is_pull_request=bool(pull_request),
+        state=state,
+    )
+
+
+async def conversation(
+    gh: GitHub[Any], owner: str, repo: str, number: int
+) -> Conversation:
+    """A pull request's text, and the issues and pull requests that mention it.
 
     Empty descriptions are left out, and so are reviews with neither text nor
     notes.
@@ -170,7 +217,19 @@ async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str
             _reactions(description),
             [],
         )
+    references: dict[str, Reference] = {}
     for item in items:
+        if item["event"] == "cross-referenced":
+            reference = _reference(item["source"]["issue"])
+            key = cross_reference_id(
+                number,
+                SubjectType.PULL_REQUEST
+                if reference.is_pull_request
+                else SubjectType.ISSUE,
+                reference.number,
+                datetime.fromisoformat(item["created_at"]),
+            )
+            references[key] = reference
         if item["event"] not in ("commented", "reviewed"):
             continue
         html = item.get("body_html") or ""
@@ -181,7 +240,7 @@ async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str
             found[item["node_id"]] = Text(
                 html, item["html_url"], _reactions(item), attached
             )
-    return found
+    return Conversation(found, references)
 
 
 async def events(

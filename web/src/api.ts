@@ -83,8 +83,32 @@ export interface Text {
   notes: Note[];
 }
 
+/** The issue or pull request a mention was made in, as it is now. */
+export interface Reference {
+  /** `owner/name`, which can differ from the repository on screen. */
+  repository: string;
+  number: number;
+  title: string;
+  url: string;
+  is_pull_request: boolean;
+  state:
+    | "open"
+    | "draft"
+    | "merged"
+    | "closed"
+    | "completed"
+    | "not_planned"
+    | "duplicate";
+}
+
+/** A pull request's texts and mentions, each keyed by event id. */
+export interface Conversation {
+  texts: Record<string, Text>;
+  references: Record<string, Reference>;
+}
+
 export interface Moment {
-  /** The key of this event's text in the `texts` answer. */
+  /** The key of this event in a `Conversation`. */
   id: string;
   kind: string;
   occurred_at: string;

@@ -151,7 +151,7 @@ class Standing(BaseModel):
 class Moment(BaseModel):
     """One event, as evidence."""
 
-    # `Event.source_id`, which is also the key `get_texts` answers with.
+    # `Event.source_id`, which is also the key `get_conversation` answers with.
     id: str
     kind: str
     occurred_at: datetime
@@ -455,16 +455,17 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
 
 # Fetched when a pull request is opened and not stored. The log holds what
 # happened, which never changes, whereas a comment can be edited or deleted at
-# any time.
-@app.get("/api/repositories/{owner}/{name}/pulls/{number}/texts")
-async def get_texts(owner: str, name: str, number: int) -> dict[str, fetch.Text]:
-    """What people wrote on a pull request, by the id of the event it belongs to."""
+# any time. The titles and states of the issues and pull requests that mention
+# the pull request can change too.
+@app.get("/api/repositories/{owner}/{name}/pulls/{number}/conversation")
+async def get_conversation(owner: str, name: str, number: int) -> fetch.Conversation:
+    """A pull request's text, and the issues and pull requests that mention it."""
     token = os.environ.get("GITHUB_TOKEN")
     if not token:
         raise HTTPException(500, "GITHUB_TOKEN is not set")
     try:
         async with GitHub(token) as gh:
-            return await fetch.texts(gh, owner, name, number)
+            return await fetch.conversation(gh, owner, name, number)
     except RequestFailed as failed:
         raise HTTPException(
             502, f"GitHub answered {failed.response.status_code} for the comments"
