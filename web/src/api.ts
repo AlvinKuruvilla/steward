@@ -67,6 +67,8 @@ export interface Moment {
   kind: string;
   occurred_at: string;
   actor: string | null;
+  actor_is_bot: boolean;
+  actor_is_maintainer: boolean;
   payload: Record<string, string | number | boolean>;
 }
 
@@ -135,6 +137,7 @@ export function post<T>(path: string, body: unknown): Promise<T> {
 export function since(when: string, until?: string | null): string {
   const end = until ? new Date(until).getTime() : Date.now();
   const minutes = Math.max(0, (end - new Date(when).getTime()) / 60_000);
+  if (minutes < 1) return "<1m";
   if (minutes < 60) return `${Math.round(minutes)}m`;
   if (minutes < 60 * 48) return `${Math.round(minutes / 60)}h`;
   return `${Math.round(minutes / 1440)}d`;

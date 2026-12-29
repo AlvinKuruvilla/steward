@@ -154,6 +154,10 @@ class Moment(BaseModel):
     kind: str
     occurred_at: datetime
     actor: str | None
+    actor_is_bot: bool
+    # False for every actor when the repository has no maintainer list, so False
+    # does not mean the actor is known not to be a maintainer.
+    actor_is_maintainer: bool
     payload: dict[str, str | int | bool]
 
 
@@ -437,6 +441,8 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
                 kind=e.kind.value,
                 occurred_at=e.occurred_at,
                 actor=e.actor,
+                actor_is_bot=rules.is_bot(e.actor, e.actor_type),
+                actor_is_maintainer=maintainers is not None and e.actor in maintainers,
                 payload=payload_to_dict(e.payload),
             )
             for e in sorted(events, key=lambda e: e.occurred_at)

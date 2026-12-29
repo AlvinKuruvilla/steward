@@ -14,6 +14,7 @@ import { Avatar } from "@/components/avatar";
 import { Label } from "@/components/label";
 import { StateMark } from "@/components/state-mark";
 import { useKeys } from "@/keys";
+import { useLabels } from "@/lib/labels";
 import {
   Empty,
   EmptyDescription,
@@ -226,24 +227,6 @@ export function Component() {
   );
 }
 
-/**
- * The repository's label colours, name to hex.
- *
- * Every row asks for this; one query key means one request, and the colours
- * outlive the queue, so nothing here refetches.
- */
-function useLabels(repository: Repository): Record<string, string> | undefined {
-  const { data } = useQuery({
-    queryKey: ["labels", repository.owner, repository.name],
-    staleTime: Infinity,
-    queryFn: () =>
-      get<Record<string, string>>(
-        `/api/repositories/${repository.owner}/${repository.name}/labels`,
-      ),
-  });
-  return data;
-}
-
 function Group({
   title,
   note,
@@ -317,7 +300,7 @@ function Row({
   first: boolean;
   under: boolean;
 }) {
-  const labels = useLabels(repository);
+  const labels = useLabels(repository.owner, repository.name);
 
   return (
     <Link
