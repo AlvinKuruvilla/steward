@@ -19,12 +19,14 @@ from githubkit import GitHub
 import steward.sync
 from steward.fetch import maintainers
 from steward.migrate import apply, connect
-from steward.store import read_maintainers
+from steward.store import read_maintainers, read_tags
 from steward.sync import run
 
 FIXTURE = Path(__file__).parent / "data" / "precogly_repository.json"
 REPOSITORY = "/repos/precogly/precogly"
 ROLES = ("pull", "triage", "push", "maintain", "admin")
+
+V0_5_0 = {"name": "v0.5.0", "target": {"committedDate": "2026-12-05T05:08:16Z"}}
 
 Sync = Callable[..., Any]
 
@@ -69,6 +71,14 @@ def sync(database: Path, monkeypatch: pytest.MonkeyPatch) -> Sync:
                 )
             if request.url.path == f"{REPOSITORY}/pulls":
                 return httpx.Response(200, json=[])
+            if request.url.path == "/graphql":
+                refs = {
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                    "nodes": [V0_5_0],
+                }
+                return httpx.Response(
+                    200, json={"data": {"repository": {"refs": refs}}}
+                )
             assert request.url.path == f"{REPOSITORY}/collaborators"
             assert collaborators is not None, "asked for a list it cannot read"
             return httpx.Response(200, json=collaborators)
@@ -133,6 +143,13 @@ async def test_losing_push_clears_the_list(sync: Sync, database: Path) -> None:
 async def test_an_empty_list_is_not_an_unknown_one(sync: Sync, database: Path) -> None:
     await sync("admin", [])
     assert _stored(database) == frozenset()
+
+
+async def test_a_sync_stores_the_tags(sync: Sync, database: Path) -> None:
+    await sync("pull", None)
+    with closing(connect(database)) as conn:
+        stored = read_tags(conn, "precogly", "precogly")
+    assert [tag.name for tag in stored] == ["v0.5.0"]
 
 
 async def test_maintainers_read_past_the_first_page() -> None:

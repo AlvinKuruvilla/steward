@@ -29,7 +29,7 @@ CREATE TABLE holds (
     CHECK ((until_major IS NULL) <> (until_pull IS NULL))
 ) STRICT;
 
--- Every tag in the repository, as of its last sync. Names are stored as GitHub
+-- Every dated tag in the repository, as of its last sync. Names are stored as GitHub
 -- sends them, including those that are not versions.
 --
 -- Tags and not GitHub releases: a project can tag a version without publishing a
@@ -37,8 +37,8 @@ CREATE TABLE holds (
 CREATE TABLE tags (
     repo_id  INTEGER NOT NULL REFERENCES repositories(id),
     name     TEXT    NOT NULL,
-    -- The tagger's date, or the commit's for a tag that has no tagger. Neither
-    -- is when the tag was pushed.
+    -- The tagger's date for an annotated tag, the commit's for a lightweight one.
+    -- Neither is when the tag was pushed.
     dated_at TEXT    NOT NULL
         CHECK (dated_at IS strftime('%Y-%m-%dT%H:%M:%SZ', dated_at)),
     PRIMARY KEY (repo_id, name)
