@@ -143,6 +143,94 @@
     letter-spacing: -0.01em;
   }
 
+  /* Text people wrote on GitHub. `Written` strips its class names, so it is
+     styled by element. */
+  .written {
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .written > :first-child {
+    margin-top: 0;
+  }
+  .written > :last-child {
+    margin-bottom: 0;
+  }
+  .written :is(p, ul, ol, pre, blockquote, table, details) {
+    margin-block: 0.7em;
+  }
+  .written :is(h1, h2, h3, h4, h5, h6) {
+    margin: 1.2em 0 0.4em;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .written :is(ul, ol) {
+    padding-left: 1.4em;
+  }
+  .written ul {
+    list-style: disc;
+  }
+  .written ol {
+    list-style: decimal;
+  }
+  .written li:has(> input[type="checkbox"]) {
+    list-style: none;
+    margin-left: -1.2em;
+  }
+  .written a {
+    text-decoration: underline;
+    text-decoration-color: var(--slate-8);
+    text-underline-offset: 3px;
+  }
+  .written a:hover {
+    text-decoration-color: currentColor;
+  }
+  .written code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--muted);
+    border-radius: 6px;
+    padding: 0.15em 0.35em;
+  }
+  .written pre {
+    overflow-x: auto;
+    background: var(--muted);
+    border-radius: 6px;
+    padding: 0.75em 1em;
+    line-height: 1.5;
+  }
+  .written pre code {
+    background: none;
+    padding: 0;
+  }
+  .written blockquote {
+    border-left: 2px solid var(--border);
+    padding-left: 0.9em;
+    color: var(--muted-foreground);
+  }
+  .written table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+  .written :is(th, td) {
+    border: 1px solid var(--border);
+    padding: 0.3em 0.7em;
+    text-align: left;
+  }
+  .written img {
+    display: inline-block;
+    max-width: 100%;
+    max-height: 26rem;
+    width: auto;
+    height: auto;
+    border-radius: 6px;
+  }
+  .written hr {
+    margin-block: 1.2em;
+    border-color: var(--border);
+  }
+
   /* Label chips, coloured by the label's own hex the way github.com colours it.
      The formulas are Primer's, copied from global-54ba76e934a49d7c.css on
      2026-09-22: perceived lightness picks black or white text in light mode,

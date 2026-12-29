@@ -11,6 +11,7 @@ import {
   type Episode,
   type PullRequest,
   type Standing,
+  type Text,
 } from "@/api";
 import { Avatar } from "@/components/avatar";
 import { Label } from "@/components/label";
@@ -35,6 +36,16 @@ export function Component() {
     queryFn: () =>
       get<PullRequest>(`/api/repositories/${owner}/${name}/pulls/${number}`),
   });
+  const texts = useQuery({
+    queryKey: ["texts", owner, name, number],
+    queryFn: () =>
+      get<Record<string, Text>>(
+        `/api/repositories/${owner}/${name}/pulls/${number}/texts`,
+      ),
+    // Every answer signs its image URLs afresh, so refetching on focus would
+    // reload every image each time the window came forward.
+    refetchOnWindowFocus: false,
+  });
   const colours = useLabels(owner, name);
 
   if (error) {
@@ -46,6 +57,8 @@ export function Component() {
 
   const { standing, episodes, events } = data;
   const opened = events.find((event) => event.kind === "opened");
+  const known = new Set(events.map((event) => event.id));
+  const unread = Object.keys(texts.data ?? {}).filter((id) => !known.has(id));
 
   return (
     <article>
@@ -95,13 +108,28 @@ export function Component() {
 
       <div className="grid gap-x-12 gap-y-8 pt-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
         <section aria-label="Timeline">
+          {texts.error ? (
+            <p className="pb-4 text-[13px] text-destructive">
+              Comments could not be loaded. {texts.error.message}
+            </p>
+          ) : null}
           <Timeline
             events={events}
             episodes={episodes}
+            texts={texts.error ? null : texts.data}
             commitUrl={(oid) =>
               `https://github.com/${owner}/${name}/commit/${oid}`
             }
           />
+          {unread.length > 0 ? (
+            <p className="pt-3 pl-9 text-[13px] text-muted-foreground">
+              {unread.length === 1
+                ? "1 newer comment is on GitHub."
+                : `${unread.length} newer comments are on GitHub.`}{" "}
+              Read the repository again to add{" "}
+              {unread.length === 1 ? "it" : "them"}.
+            </p>
+          ) : null}
         </section>
 
         <aside className="flex flex-col gap-6 text-[13px]">

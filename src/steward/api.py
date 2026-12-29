@@ -26,10 +26,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from githubkit import GitHub
-from githubkit.exception import RequestFailed
+from githubkit.exception import RequestError, RequestFailed
 from pydantic import BaseModel
 
-from steward import policy, sync
+from steward import fetch, policy, sync
 from steward.migrate import DATABASE, apply, connect, default_data_dir
 from steward.model import Event, payload_to_dict
 from steward.state import (
@@ -151,6 +151,8 @@ class Standing(BaseModel):
 class Moment(BaseModel):
     """One event, as evidence."""
 
+    # `Event.source_id`, which is also the key `get_texts` answers with.
+    id: str
     kind: str
     occurred_at: datetime
     actor: str | None
@@ -438,6 +440,7 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
         ],
         events=[
             Moment(
+                id=e.source_id,
                 kind=e.kind.value,
                 occurred_at=e.occurred_at,
                 actor=e.actor,
@@ -448,3 +451,23 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
             for e in sorted(events, key=lambda e: e.occurred_at)
         ],
     )
+
+
+# Fetched when a pull request is opened and not stored. The log holds what
+# happened, which never changes, whereas a comment can be edited or deleted at
+# any time.
+@app.get("/api/repositories/{owner}/{name}/pulls/{number}/texts")
+async def get_texts(owner: str, name: str, number: int) -> dict[str, fetch.Text]:
+    """What people wrote on a pull request, by the id of the event it belongs to."""
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise HTTPException(500, "GITHUB_TOKEN is not set")
+    try:
+        async with GitHub(token) as gh:
+            return await fetch.texts(gh, owner, name, number)
+    except RequestFailed as failed:
+        raise HTTPException(
+            502, f"GitHub answered {failed.response.status_code} for the comments"
+        ) from failed
+    except RequestError as failed:
+        raise HTTPException(502, "cannot reach GitHub for the comments") from failed
