@@ -79,6 +79,10 @@ def serve(
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", port))
+    # uvicorn only listens once it has loaded the app, which is after the handshake
+    # is printed. Until a socket listens, the kernel can refuse connections to it.
+    # Listening here makes the kernel queue them until uvicorn accepts.
+    listener.listen()
 
     # uvicorn sends access logs to stdout by default, which is the handshake
     # channel.
