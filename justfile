@@ -30,6 +30,17 @@ db:
 clean:
     rm -f {{data_dir}}/steward.db {{data_dir}}/steward.db-wal {{data_dir}}/steward.db-shm
 
+# Regenerate src/steward/github_api from queries/, against GitHub's current
+# schema. Run it after changing a query, and commit both.
+#
+# ariadne-codegen depends on ruff, so in the dev group it would hold back the
+# ruff that formats this project. It runs through uvx instead.
+graphql:
+    mkdir -p tmp
+    curl --fail --silent --show-error --location --max-time 120 https://docs.github.com/public/fpt/schema.docs.graphql --output tmp/github.graphql
+    rm -rf src/steward/github_api
+    uvx ariadne-codegen@0.19.0
+
 # Each test makes its own database file, so this never touches tmp/data.
 test *args:
     uv run pytest {{args}}

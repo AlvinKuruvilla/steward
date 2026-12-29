@@ -59,6 +59,7 @@ just dev            # the app, with hot reload; its database is in tmp/data
 just check          # format, lint, types, tests, in Python, Rust and TypeScript
 just db             # a SQLite shell on the development database
 just serve          # the API alone on 127.0.0.1:8000, token `dev`, for curl
+just graphql        # regenerate src/steward/github_api from queries/
 ```
 
 The window is a Tauri shell (`src-tauri/`) around the interface (`web/`). It

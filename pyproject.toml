@@ -42,6 +42,8 @@ packages = ["src/steward"]
 [tool.ruff]
 line-length = 88
 target-version = "py313"
+# Generated from queries/ by `just graphql`, which formats it.
+extend-exclude = ["src/steward/github_api"]
 
 [tool.ruff.lint]
 select = [
@@ -69,6 +71,28 @@ strict = true
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
+
+# Run by `just graphql`, which downloads the schema first. Only generating needs
+# GitHub's schema, so it is not committed.
+[tool.ariadne-codegen]
+schema_path = "tmp/github.graphql"
+queries_path = "queries"
+target_package_name = "github_api"
+target_package_path = "src/steward"
+base_client_name = "GitHubKitClient"
+base_client_file_path = "queries/githubkit_client.py"
+include_comments = "none"
+# Generate only the enums and inputs the queries use.
+include_all_inputs = false
+include_all_enums = false
+
+# Without these a date arrives as `Any`.
+[tool.ariadne-codegen.scalars.DateTime]
+type = "datetime.datetime"
+
+# A tagger's date, which keeps the offset it was made at.
+[tool.ariadne-codegen.scalars.GitTimestamp]
+type = "datetime.datetime"
 
 [tool.pytest.ini_options]
 minversion = "8.0"

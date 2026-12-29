@@ -11,6 +11,9 @@ from typing import Any
 from githubkit import GitHub
 from githubkit_schemas.latest.models import Collaborator, PullRequestSimple
 
+from steward.github_api import Client
+from steward.github_api import TagsRepositoryRefsNodesTargetCommit as OnCommit
+from steward.github_api import TagsRepositoryRefsNodesTargetTag as OnAnnotatedTag
 from steward.holds import Tag
 from steward.model import Event, SubjectType
 from steward.normalize import cross_reference_id, events_for_pull_request, opened_id
@@ -84,42 +87,35 @@ async def maintainers(gh: GitHub[Any], owner: str, repo: str) -> list[str]:
 
 # GraphQL, where every other read here is REST: REST lists tags without dates,
 # so reading each one's date would take another request per tag.
-#
-# `cursor` is the variable name githubkit's paginator fills in.
-_TAGS = """
-query ($owner: String!, $repo: String!, $page: Int!, $cursor: String) {
-  repository(owner: $owner, name: $repo) {
-    refs(refPrefix: "refs/tags/", first: $page, after: $cursor) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        name
-        target {
-          ... on Commit { committedDate }
-          ... on Tag { tagger { date } }
-        }
-      }
-    }
-  }
-}
-"""
-
-
 async def tags(gh: GitHub[Any], owner: str, repo: str) -> list[Tag]:
     """Every tag in the repository that has a date.
 
     The date is the tagger's for an annotated tag and the commit's for a
     lightweight one.
     """
+    client = Client(gh)
     found: list[Tag] = []
-    variables = {"owner": owner, "repo": repo, "page": PAGE}
-    async for page in gh.graphql.paginate(_TAGS, variables):
-        for node in page["repository"]["refs"]["nodes"]:
-            target = node["target"]
-            tagger = target.get("tagger") or {}
-            date = target.get("committedDate") or tagger.get("date")
+    cursor: str | None = None
+    while True:
+        repository = (await client.tags(owner, repo, PAGE, cursor)).repository
+        refs = repository.refs if repository else None
+        # The schema allows a null at each level. Reading one as no tags would
+        # delete the stored ones.
+        if refs is None or refs.nodes is None:
+            raise ValueError(f"GitHub sent no tag list for {owner}/{repo}")
+        for node in refs.nodes:
+            if node is None:
+                continue
+            date: datetime | None = None
+            if isinstance(node.target, OnCommit):
+                date = node.target.committed_date
+            elif isinstance(node.target, OnAnnotatedTag) and node.target.tagger:
+                date = node.target.tagger.date
             if date is not None:
-                found.append(Tag(node["name"], datetime.fromisoformat(date)))
-    return found
+                found.append(Tag(node.name, date))
+        if not refs.page_info.has_next_page:
+            return found
+        cursor = refs.page_info.end_cursor
 
 
 @dataclass(frozen=True, slots=True)

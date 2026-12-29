@@ -95,13 +95,16 @@ def _refs(nodes: list[Any], after: str | None = None) -> httpx.Response:
 async def test_tags_are_dated_and_read_past_the_first_page() -> None:
     annotated = {
         "name": "v0.1.0",
-        "target": {"tagger": {"date": "2026-04-28T16:42:29+05:30"}},
+        "target": {
+            "__typename": "Tag",
+            "tagger": {"date": "2026-04-28T16:42:29+05:30"},
+        },
     }
     lightweight = {
         "name": "v0.5.0",
-        "target": {"committedDate": "2026-12-05T05:08:16Z"},
+        "target": {"__typename": "Commit", "committedDate": "2026-12-05T05:08:16Z"},
     }
-    on_a_tree = {"name": "a-tree", "target": {}}
+    on_a_tree = {"name": "a-tree", "target": {"__typename": "Tree"}}
 
     def replay(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/graphql"
@@ -122,3 +125,25 @@ async def test_a_repository_without_tags_has_none() -> None:
         "recorded", async_transport=httpx.MockTransport(lambda _: _refs([]))
     )
     assert await tags(gh, "octocat", "Hello-World") == []
+
+
+@pytest.mark.parametrize(
+    "repository",
+    [
+        None,
+        {"refs": None},
+        {
+            "refs": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": None,
+            }
+        },
+    ],
+)
+async def test_a_missing_tag_list_is_an_error(repository: Any) -> None:
+    def replay(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": {"repository": repository}})
+
+    gh: GitHub[Any] = GitHub("recorded", async_transport=httpx.MockTransport(replay))
+    with pytest.raises(ValueError, match="no tag list for precogly/precogly"):
+        await tags(gh, "precogly", "precogly")
