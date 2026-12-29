@@ -40,6 +40,7 @@ from steward.store import (
     replace_reactions,
     replace_tags,
     repository_id,
+    write,
 )
 
 
@@ -56,6 +57,7 @@ def test_a_stable_tag_names_a_package_and_a_version(
     name: str, expected: Tagged
 ) -> None:
     assert parse_tag(name) == expected
+    assert parse_tag(str(expected)) == expected
 
 
 @pytest.mark.parametrize(
@@ -314,9 +316,12 @@ async def test_a_sync_reads_reactions_for_pull_requests_held_for_a_reply(
     database = tmp_path / "steward.db"
     with closing(connect(database)) as conn:
         apply(conn)
-        repository_id(conn, "precogly", "precogly", "R_kgDOabc")
+        repo = repository_id(conn, "precogly", "precogly", "R_kgDOabc")
         place_hold(conn, "precogly", "precogly", 827, Replied(VIKRAM))
         place_hold(conn, "precogly", "precogly", 760, PullClosed(784))
+        # Merged since it was held, so the sync clears it and asks nothing.
+        write(conn, repo, _pull(OPENED, MERGED))
+        place_hold(conn, "precogly", "precogly", 784, Replied(VIKRAM))
 
     recorded = Path(__file__).parent / "data" / "precogly_repository.json"
     repository = json.loads(recorded.read_text()) | {"permissions": None}

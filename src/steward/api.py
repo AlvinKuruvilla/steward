@@ -16,10 +16,18 @@ import hmac
 import os
 import sqlite3
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterator,
+    Mapping,
+)
 from contextlib import asynccontextmanager, closing, contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -27,12 +35,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from githubkit import GitHub
 from githubkit.exception import RequestError, RequestFailed
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from steward import fetch, policy, sync
+from steward.holds import (
+    Condition,
+    Hold,
+    PullClosed,
+    Reaction,
+    Replied,
+    Tag,
+    Tagged,
+    lifted,
+    parse_tag,
+)
 from steward.migrate import DATABASE, apply, connect, default_data_dir
 from steward.model import Event, payload_to_dict
 from steward.state import (
+    FINISHED,
     BlockedOn,
     Derivation,
     WorkflowState,
@@ -41,7 +61,16 @@ from steward.state import (
     last_reply,
     summarise,
 )
-from steward.store import read_events, read_maintainers, repositories
+from steward.store import (
+    clear_hold,
+    place_hold,
+    read_events,
+    read_holds,
+    read_maintainers,
+    read_reactions,
+    read_tags,
+    repositories,
+)
 
 
 @asynccontextmanager
@@ -96,7 +125,7 @@ app.add_middleware(
         "http://tauri.localhost",
         "http://localhost:5173",
     ],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["authorization", "content-type"],
     max_age=600,
 )
@@ -126,6 +155,48 @@ class LastReply(BaseModel):
     author_active_at: datetime | None
 
 
+class UntilVersion(BaseModel):
+    """A version being tagged: `0.6.0`, or `tokio-util-0.7.21` with a package."""
+
+    kind: Literal["version"] = "version"
+    version: str
+
+
+class UntilPull(BaseModel):
+    """Another pull request being merged or closed."""
+
+    kind: Literal["pull"] = "pull"
+    number: int
+
+
+class UntilReply(BaseModel):
+    """A comment, review or reaction from one person."""
+
+    kind: Literal["reply"] = "reply"
+    login: str
+
+
+type Until = Annotated[
+    UntilVersion | UntilPull | UntilReply, Field(discriminator="kind")
+]
+
+
+class PlaceHold(BaseModel):
+    until: Until
+
+
+class Held(BaseModel):
+    """What a pull request is waiting for, and what lifted the hold if it has."""
+
+    until: Until
+    placed_at: datetime
+    # Null while the hold stands.
+    lifted_at: datetime | None
+    # The tag's name; `MERGED` or `CLOSED`; `comment` or `review`; or GitHub's
+    # name for a reaction, such as `THUMBS_UP`.
+    lifted_by: str | None
+
+
 class Standing(BaseModel):
     """Where a pull request is, what put it there, and what it is about."""
 
@@ -146,6 +217,7 @@ class Standing(BaseModel):
     # maintainer has replied.
     maintainers_known: bool
     reply: LastReply | None
+    hold: Held | None
 
 
 class Moment(BaseModel):
@@ -212,11 +284,50 @@ def _rules(owner: str, name: str) -> policy.Policy:
         raise HTTPException(500, str(err)) from err
 
 
+def _held(
+    number: int,
+    hold: Hold | None,
+    pulls: Mapping[int, list[Event]],
+    tags: list[Tag],
+    reactions: Mapping[int, list[Reaction]],
+) -> Held | None:
+    """A hold as the interface reads it, with what lifted it."""
+    if hold is None:
+        return None
+    until: UntilVersion | UntilPull | UntilReply
+    match hold.until:
+        case Tagged() as tagged:
+            until = UntilVersion(version=str(tagged))
+        case PullClosed(other):
+            until = UntilPull(number=other)
+        case Replied(login):
+            until = UntilReply(login=login)
+
+    lift = lifted(number, hold, pulls, tags, reactions.get(number, []))
+    by: str | None = None
+    match lift.by if lift else None:
+        case Tag(name):
+            by = name
+        case WorkflowState() as state:
+            by = state.value
+        case Event() as event:
+            by = event.kind.value
+        case Reaction() as reaction:
+            by = reaction.content
+    return Held(
+        until=until,
+        placed_at=hold.placed_at,
+        lifted_at=lift.at if lift else None,
+        lifted_by=by,
+    )
+
+
 def _standing(
     number: int,
     events: list[Event],
     rules: policy.Policy,
     maintainers: frozenset[str] | None,
+    hold: Held | None,
 ) -> Standing | None:
     """One row of the queue, from the log, the rules and the maintainer list."""
     now = current(events, rules, maintainers)
@@ -244,6 +355,7 @@ def _standing(
         )
         if reply
         else None,
+        hold=hold,
     )
 
 
@@ -393,19 +505,20 @@ def get_pulls(owner: str, name: str, open_only: bool = True) -> list[Standing]:
     with _connect() as conn:
         grouped = read_events(conn, owner, name)
         maintainers = read_maintainers(conn, owner, name)
+        holds = read_holds(conn, owner, name)
+        tags = read_tags(conn, owner, name)
+        reactions = read_reactions(conn, owner, name)
     if not grouped:
         raise HTTPException(404, f"{owner}/{name} has no events; sync it first")
 
     rules = _rules(owner, name)
     standings = []
     for number, events in grouped.items():
-        standing = _standing(number, events, rules, maintainers)
+        held = _held(number, holds.get(number), grouped, tags, reactions)
+        standing = _standing(number, events, rules, maintainers, held)
         if standing is None:
             continue
-        if open_only and standing.state in (
-            WorkflowState.MERGED,
-            WorkflowState.CLOSED,
-        ):
+        if open_only and standing.state in FINISHED:
             continue
         standings.append(standing)
     # Stalest first. A queue is read from the top, and the thing that has been
@@ -419,12 +532,19 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
     with _connect() as conn:
         grouped = read_events(conn, owner, name, number=number)
         maintainers = read_maintainers(conn, owner, name)
+        hold = read_holds(conn, owner, name).get(number)
+        # Whether this hold has lifted depends on the other pull request.
+        if hold and isinstance(hold.until, PullClosed):
+            grouped |= read_events(conn, owner, name, number=hold.until.number)
+        tags = read_tags(conn, owner, name)
+        reactions = read_reactions(conn, owner, name)
     events = grouped.get(number)
     if not events:
         raise HTTPException(404, f"no events for {owner}/{name}#{number}")
 
     rules = _rules(owner, name)
-    standing = _standing(number, events, rules, maintainers)
+    held = _held(number, hold, grouped, tags, reactions)
+    standing = _standing(number, events, rules, maintainers, held)
     assert standing is not None, "events exist, so an interval does"
     return PullRequest(
         standing=standing,
@@ -451,6 +571,95 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
             for e in sorted(events, key=lambda e: e.occurred_at)
         ],
     )
+
+
+def _condition(
+    until: UntilVersion | UntilPull | UntilReply,
+    number: int,
+    pulls: Mapping[int, list[Event]],
+    tags: list[Tag],
+    maintainers: Collection[str],
+) -> Condition:
+    """The condition a request asks for.
+
+    Raises a 422 if it names a tag prefix, a pull request or a person not found
+    in the stored tags, events and maintainers. A misspelled one would hold the
+    pull request until the hold was removed.
+    """
+    match until:
+        case UntilVersion(version=text):
+            wanted = parse_tag(text)
+            if wanted is None:
+                raise HTTPException(
+                    422, f"{text!r} is not a version. Write it as 0.6.0 or name-0.6.0"
+                )
+            packages = {named.package for tag in tags if (named := parse_tag(tag.name))}
+            # With no version tagged yet, there is no prefix to check against.
+            if packages and wanted.package not in packages:
+                known = ", ".join(sorted(p or "no prefix" for p in packages))
+                raise HTTPException(
+                    422, f"no tag here is named like {text!r}. Tag prefixes: {known}"
+                )
+            return wanted
+        case UntilPull(number=other):
+            if other == number:
+                raise HTTPException(422, f"#{number} cannot wait for itself")
+            if other not in pulls:
+                raise HTTPException(
+                    422,
+                    f"no pull request #{other} has been read. Read again if it is new",
+                )
+            return PullClosed(other)
+        case UntilReply(login=login):
+            people = {e.actor for events in pulls.values() for e in events if e.actor}
+            for person in people | set(maintainers):
+                if person.lower() == login.lower():
+                    return Replied(person)
+            raise HTTPException(
+                422, f"{login!r} has not taken part in any pull request here"
+            )
+
+
+@app.put("/api/repositories/{owner}/{name}/pulls/{number}/hold")
+def put_hold(owner: str, name: str, number: int, body: PlaceHold) -> Held:
+    """Hold a pull request, in place of any hold already on it."""
+    with _connect() as conn:
+        # `with conn` ends the read before the write below, which would otherwise
+        # fail with "database is locked" if a sync wrote in between.
+        with conn:
+            pulls = read_events(conn, owner, name)
+            tags = read_tags(conn, owner, name)
+            maintainers = read_maintainers(conn, owner, name) or frozenset()
+        now = current(pulls.get(number, []))
+        if now is None:
+            raise HTTPException(404, f"no events for {owner}/{name}#{number}")
+        if now.state in FINISHED:
+            raise HTTPException(409, f"#{number} is already {now.state.value.lower()}")
+
+        until = _condition(body.until, number, pulls, tags, maintainers)
+        # Only a reply after the hold is placed counts, so there is none to find.
+        if not isinstance(until, Replied):
+            met = _held(number, Hold(until, datetime.now(UTC)), pulls, tags, {})
+            if met and met.lifted_by:
+                raise HTTPException(
+                    409,
+                    f"#{until.number} is already {met.lifted_by.lower()}"
+                    if isinstance(until, PullClosed)
+                    else f"{met.lifted_by} is already tagged, at or above {until}",
+                )
+
+        place_hold(conn, owner, name, number, until)
+        placed = read_holds(conn, owner, name).get(number)
+    held = _held(number, placed, pulls, tags, {})
+    assert held is not None, "the hold was just placed"
+    return held
+
+
+@app.delete("/api/repositories/{owner}/{name}/pulls/{number}/hold", status_code=204)
+def delete_hold(owner: str, name: str, number: int) -> None:
+    """Remove a pull request's hold, lifted or not. Removing none is not an error."""
+    with _connect() as conn:
+        clear_hold(conn, owner, name, number)
 
 
 # Fetched when a pull request is opened and not stored. The log holds what
