@@ -309,6 +309,9 @@ def events_for_pull_request(
         )
 
     events.append(_opened(pr, events))
+    ending = _unreported_ending(pr, events)
+    if ending is not None:
+        events.append(ending)
     events.sort(
         key=lambda event: (event.occurred_at, event.kind is not EventKind.OPENED)
     )
@@ -332,6 +335,42 @@ def _opened(pr: PullRequestSimple, timeline: Iterable[Event]) -> Event:
         # The title at the moment it opened. Nothing else in the timeline
         # reports it, and `renamed` carries every change after.
         payload=OpenedPayload(title=pr.title, draft=_opened_as_draft(pr, timeline)),
+    )
+
+
+def _unreported_ending(
+    pr: PullRequestSimple, timeline: Iterable[Event]
+) -> Event | None:
+    """The close or merge missing from a timeline.
+
+    GitHub can close a pull request without putting a `closed` event in its
+    timeline. The pull request's `closed_at` still records the time.
+
+    Returns `None` if the pull request has no `closed_at`, or if the timeline
+    has a close, merge or reopening at or after that time.
+    """
+    if pr.closed_at is None:
+        return None
+    for event in timeline:
+        # A reopening before `closed_at` belongs to an earlier close.
+        if event.occurred_at >= pr.closed_at and event.kind in (
+            EventKind.CLOSED,
+            EventKind.MERGED,
+            EventKind.REOPENED,
+        ):
+            return None
+    kind = EventKind.CLOSED if pr.merged_at is None else EventKind.MERGED
+    return Event(
+        subject_type=SubjectType.PULL_REQUEST,
+        subject_number=pr.number,
+        kind=kind,
+        occurred_at=pr.closed_at,
+        # The time is in the key because a pull request can close more than once.
+        source_id=f"pr:{pr.number}:{kind.value}:{pr.closed_at.isoformat()}",
+        # A pull request does not say who closed it.
+        actor=None,
+        actor_type=None,
+        payload=None,
     )
 
 

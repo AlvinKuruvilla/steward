@@ -129,6 +129,32 @@ def test_opened_says_whether_it_was_a_draft(
     assert opened.payload.draft is opened_as_draft
 
 
+def _without(timeline: list[Any], *names: str) -> list[Any]:
+    return [item for item in timeline if getattr(item, "event", None) not in names]
+
+
+@pytest.mark.parametrize(
+    ("number", "kind"), [(556, EventKind.CLOSED), (322, EventKind.MERGED)]
+)
+def test_an_ending_the_timeline_leaves_out_is_taken_from_the_pull_request(
+    github: GitHub[Any], number: int, kind: EventKind
+) -> None:
+    pr, timeline = next(
+        pair for pair in _pulls_and_timelines(github) if pair[0].number == number
+    )
+    silent = _without(timeline, "closed", "merged")
+    assert len(silent) < len(timeline)
+
+    added = [
+        event
+        for event in events_for_pull_request(pr, silent)
+        if event.kind in (EventKind.CLOSED, EventKind.MERGED)
+    ]
+    assert [(event.kind, event.occurred_at) for event in added] == [
+        (kind, pr.closed_at)
+    ]
+
+
 def test_events_are_ordered_by_time(github: GitHub[Any]) -> None:
     for pr, timeline in _pulls_and_timelines(github):
         times = [e.occurred_at for e in events_for_pull_request(pr, timeline)]
