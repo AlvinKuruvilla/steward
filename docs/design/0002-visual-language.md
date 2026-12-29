@@ -154,7 +154,7 @@ and there is no chart before it.
 └────────────┴─────────────────────────────────────────────────────────┘
 
  EVENT   derived from a GitHub event alone; the strongest claim available
- POLICY  an event plus a rule this repository wrote down in steward.toml
+ POLICY  an event plus a rule the maintainer wrote down in steward.toml
  UNKNOWN neither, rendered muted; never inferred and never hidden
 ```
 

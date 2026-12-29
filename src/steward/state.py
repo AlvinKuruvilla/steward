@@ -1,7 +1,7 @@
-"""Events in, `(state, blocked_on)` out.
+"""Events and rules in, `(state, blocked_on)` out.
 
-A pure function: the same events give the same answer, with no network call and
-no model in the path.
+A pure function: the same events and rules give the same answer, with no network
+call and no model in the path.
 
 CHECKS_FAILED and CONFLICTED are in ROADMAP's diagram and not here. Both need
 check runs and mergeability, and ingestion pulls neither.
@@ -16,7 +16,6 @@ from enum import StrEnum
 
 from steward.model import (
     ActorRef,
-    ActorType,
     Event,
     EventKind,
     LabelPayload,
@@ -25,6 +24,7 @@ from steward.model import (
     RenamePayload,
     ReviewPayload,
 )
+from steward.policy import Holds, Policy
 
 
 class WorkflowState(StrEnum):
@@ -75,8 +75,6 @@ class _Standing:
 
 
 _DRAFT = _Standing(WorkflowState.DRAFT, BlockedOn.AUTHOR)
-# An untriaged pull request has no answer until steward.toml supplies one.
-_UNTRIAGED = _Standing(WorkflowState.UNTRIAGED, BlockedOn.UNKNOWN, Derivation.UNKNOWN)
 _REVIEW_WAIT = _Standing(WorkflowState.REVIEW_WAIT, BlockedOn.REVIEWER)
 _CHANGES_REQUESTED = _Standing(WorkflowState.CHANGES_REQUESTED, BlockedOn.AUTHOR)
 _RE_REVIEW_WAIT = _Standing(WorkflowState.RE_REVIEW_WAIT, BlockedOn.REVIEWER)
@@ -85,7 +83,23 @@ _MERGED = _Standing(WorkflowState.MERGED, BlockedOn.NOBODY)
 _CLOSED = _Standing(WorkflowState.CLOSED, BlockedOn.NOBODY)
 
 
-def fold(events: Iterable[Event]) -> list[Interval]:
+# Events do not say who holds an untriaged pull request. A rule can.
+_UNTRIAGED = {
+    Holds.REVIEWER: _Standing(
+        WorkflowState.UNTRIAGED, BlockedOn.REVIEWER, Derivation.POLICY
+    ),
+    Holds.NOBODY: _Standing(
+        WorkflowState.UNTRIAGED, BlockedOn.NOBODY, Derivation.POLICY
+    ),
+    Holds.UNKNOWN: _Standing(
+        WorkflowState.UNTRIAGED, BlockedOn.UNKNOWN, Derivation.UNKNOWN
+    ),
+}
+
+_NO_RULES = Policy()
+
+
+def fold(events: Iterable[Event], policy: Policy = _NO_RULES) -> list[Interval]:
     """Every interval a pull request has been through, oldest first.
 
     The last interval has no end, whether it is still running or terminal.
@@ -97,10 +111,15 @@ def fold(events: Iterable[Event]) -> list[Interval]:
     if not ordered:
         return []
 
+    _, author_is_bot = _author(ordered, policy)
+    untriaged = _UNTRIAGED[
+        policy.bots_unrequested_open if author_is_bot else policy.unrequested_open
+    ]
+
     # `closed` is kept apart from `standing` so that reviews and pushes arriving
     # while the pull request is closed still update `standing`, which reopening
     # then shows.
-    standing = _DRAFT if _opened_as_draft(ordered) else _UNTRIAGED
+    standing = _DRAFT if _opened_as_draft(ordered) else untriaged
     closed = False
     requested = False
     # Requests still open, by login or team slug. A person's approval or request
@@ -109,7 +128,7 @@ def fold(events: Iterable[Event]) -> list[Interval]:
     # and not the team. `unasked` is the standing to go back to if every request
     # is withdrawn while the pull request is still in REVIEW_WAIT.
     asked: set[str] = set()
-    unasked = _UNTRIAGED
+    unasked = untriaged
 
     intervals: list[Interval] = []
     shown = standing
@@ -120,15 +139,17 @@ def fold(events: Iterable[Event]) -> list[Interval]:
             standing = _DRAFT
 
         elif event.kind is EventKind.READY_FOR_REVIEW:
-            unasked = _UNTRIAGED
-            standing = _REVIEW_WAIT if requested else _UNTRIAGED
+            unasked = untriaged
+            standing = _REVIEW_WAIT if requested else untriaged
 
         elif event.kind is EventKind.REVIEW_REQUESTED:
             # A request to a bot asks no person. Counting it would leave the
             # pull request waiting on a reviewer after the bot had commented,
             # because a COMMENTED review ends no wait.
             reviewer = event.payload
-            if not isinstance(reviewer, ActorRef) or reviewer.type is ActorType.BOT:
+            if not isinstance(reviewer, ActorRef) or policy.is_bot(
+                reviewer.name, reviewer.type
+            ):
                 continue
             requested = True
             asked.add(reviewer.name)
@@ -192,10 +213,18 @@ def _interval(start: datetime, end: datetime | None, during: _Standing) -> Inter
     return Interval(start, end, during.state, during.blocked_on, during.derivation)
 
 
-def current(events: Iterable[Event]) -> Interval | None:
+def current(events: Iterable[Event], policy: Policy = _NO_RULES) -> Interval | None:
     """Where a pull request stands now."""
-    intervals = fold(events)
+    intervals = fold(events, policy)
     return intervals[-1] if intervals else None
+
+
+def _author(events: Iterable[Event], policy: Policy) -> tuple[str | None, bool]:
+    """The login that opened the pull request, and whether it is a bot."""
+    for event in events:
+        if event.kind is EventKind.OPENED:
+            return event.actor, policy.is_bot(event.actor, event.actor_type)
+    return None, False
 
 
 def _opened_as_draft(ordered: Sequence[Event]) -> bool:
@@ -222,7 +251,7 @@ class Summary:
     last_at: datetime | None
 
 
-def summarise(events: Iterable[Event]) -> Summary:
+def summarise(events: Iterable[Event], policy: Policy = _NO_RULES) -> Summary:
     """Everything about a subject that is not its state.
 
     Title and labels are current values folded from the events that changed
@@ -234,13 +263,11 @@ def summarise(events: Iterable[Event]) -> Summary:
     title: str | None = None
     labels: list[str] = []
     comments = 0
-    author: str | None = None
-    author_is_bot = False
+    author, author_is_bot = _author(ordered, policy)
 
     for event in ordered:
         payload = event.payload
         if event.kind is EventKind.OPENED:
-            author, author_is_bot = event.actor, event.actor_type is ActorType.BOT
             if isinstance(payload, OpenedPayload):
                 title = payload.title
         elif event.kind is EventKind.RENAMED and isinstance(payload, RenamePayload):

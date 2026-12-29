@@ -29,7 +29,7 @@ from githubkit import GitHub
 from githubkit.exception import RequestFailed
 from pydantic import BaseModel
 
-from steward import sync
+from steward import policy, sync
 from steward.migrate import DATABASE, apply, connect, default_data_dir
 from steward.model import Event, payload_to_dict
 from steward.state import (
@@ -183,12 +183,24 @@ def _connect() -> Iterator[sqlite3.Connection]:
         yield conn
 
 
-def _standing(number: int, events: list[Event]) -> Standing | None:
-    """One row of the queue, every field of it folded from the log."""
-    now = current(events)
+def _rules(owner: str, name: str) -> policy.Policy:
+    """The repository's rules, read on every request so an edit applies at once."""
+    try:
+        return policy.load(_database().parent, owner, name)
+    except policy.PolicyError as err:
+        # Shown in place of the queue. Carrying on without the rules would show
+        # pull requests as unknown that the maintainer has written a rule for.
+        raise HTTPException(500, str(err)) from err
+
+
+def _standing(
+    number: int, events: list[Event], rules: policy.Policy
+) -> Standing | None:
+    """One row of the queue, folded from the log and the repository's rules."""
+    now = current(events, rules)
     if now is None:
         return None
-    about = summarise(events)
+    about = summarise(events, rules)
     return Standing(
         number=number,
         title=about.title,
@@ -354,9 +366,10 @@ def get_pulls(owner: str, name: str, open_only: bool = True) -> list[Standing]:
     if not grouped:
         raise HTTPException(404, f"{owner}/{name} has no events; sync it first")
 
+    rules = _rules(owner, name)
     standings = []
     for number, events in grouped.items():
-        standing = _standing(number, events)
+        standing = _standing(number, events, rules)
         if standing is None:
             continue
         if open_only and standing.state in (
@@ -379,7 +392,8 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
     if not events:
         raise HTTPException(404, f"no events for {owner}/{name}#{number}")
 
-    standing = _standing(number, events)
+    rules = _rules(owner, name)
+    standing = _standing(number, events, rules)
     assert standing is not None, "events exist, so an interval does"
     return PullRequest(
         standing=standing,
@@ -391,7 +405,7 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
                 blocked_on=i.blocked_on,
                 derivation=i.derivation,
             )
-            for i in fold(events)
+            for i in fold(events, rules)
         ],
         events=[
             Moment(

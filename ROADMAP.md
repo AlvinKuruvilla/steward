@@ -129,25 +129,30 @@ Three things the audit says this has to handle from day one:
 Without it the engine says `UNKNOWN` for 87% of Precogly's open PRs. With one
 rule every repository in the corpus reaches 100%.
 
-`steward.toml`, committed to the repository, read as configuration and never
-inferred:
+`steward.toml`, beside `steward.db` on the machine that runs Steward, read as
+configuration and never inferred:
 
 ```toml
-[review]
-default_reviewers = ["AlvinKuruvilla", "vikram-s-narayan"]
+["precogly/precogly".review]
 # With no review request on the PR, who is a non-draft open PR waiting for?
-unrequested_open = "default_reviewers"   # or "nobody", to keep UNKNOWN
+unrequested_open = "reviewer"   # or "nobody"; leave it out to keep UNKNOWN
 
-[bots]
-logins = ["dependabot", "github-actions", "cla-assistant"]
+["precogly/precogly".bots]
+unrequested_open = "nobody"
+# Bots GitHub types as ordinary users. The ones it types as bots need no entry.
+logins = ["k8s-triage-robot"]
 ```
+
+A local file works for repositories the maintainer cannot commit to, which is
+four of the five in the corpus. Reading one from the repository as well, so that
+its maintainers share their rules, can be added later.
 
 Every state carries its derivation class, and the UI never blurs them:
 
 | class | source |
 |---|---|
 | `EVENT` | an authoritative GitHub event, alone |
-| `POLICY` | an event plus a rule the repository wrote down |
+| `POLICY` | an event plus a rule the maintainer wrote down |
 | `UNKNOWN` | neither — shown as unknown, never guessed |
 
 ### Surfaces

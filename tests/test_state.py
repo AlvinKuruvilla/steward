@@ -35,6 +35,7 @@ from steward.model import (
     SubjectType,
 )
 from steward.normalize import events_for_pull_request
+from steward.policy import Holds, Policy
 from steward.state import (
     BlockedOn,
     Derivation,
@@ -324,6 +325,43 @@ def test_an_untriaged_pull_request_says_unknown_rather_than_guessing(
     assert untriaged, "the recording has no untriaged interval to check"
     assert all(i.blocked_on is BlockedOn.UNKNOWN for i in untriaged)
     assert all(i.derivation is Derivation.UNKNOWN for i in untriaged)
+
+
+RULES = Policy(
+    unrequested_open=Holds.REVIEWER,
+    bots_unrequested_open=Holds.NOBODY,
+    bot_logins=frozenset({"k8s-triage-robot"}),
+)
+
+
+@pytest.mark.parametrize(
+    ("login", "kind", "blocked_on"),
+    [
+        ("ada", ActorType.USER, BlockedOn.REVIEWER),
+        ("dependabot[bot]", ActorType.BOT, BlockedOn.NOBODY),
+        ("k8s-triage-robot", ActorType.USER, BlockedOn.NOBODY),
+    ],
+)
+def test_a_rule_says_who_holds_an_untriaged_pull_request(
+    login: str, kind: ActorType, blocked_on: BlockedOn
+) -> None:
+    opened = replace(_event(EventKind.OPENED, 0), actor=login, actor_type=kind)
+    answer = current([opened], RULES)
+    assert answer is not None
+    assert answer.state is WorkflowState.UNTRIAGED
+    assert answer.blocked_on is blocked_on
+    assert answer.derivation is Derivation.POLICY
+
+
+def test_a_rule_changes_only_untriaged_intervals(
+    by_number: dict[int, list[Event]],
+) -> None:
+    for events in by_number.values():
+        for bare, ruled in zip(fold(events), fold(events, RULES), strict=True):
+            if bare.state is WorkflowState.UNTRIAGED:
+                assert ruled.derivation is Derivation.POLICY
+            else:
+                assert ruled == bare
 
 
 def test_every_interval_carries_its_derivation(
