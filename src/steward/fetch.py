@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from githubkit import GitHub
-from githubkit_schemas.latest.models import PullRequestSimple
+from githubkit_schemas.latest.models import Collaborator, PullRequestSimple
 
 from steward.model import Event
 from steward.normalize import events_for_pull_request
@@ -55,6 +55,28 @@ async def timeline(gh: GitHub[Any], owner: str, repo: str, number: int) -> list[
     ):
         items.append(item)
     return items
+
+
+async def maintainers(gh: GitHub[Any], owner: str, repo: str) -> list[str]:
+    """The logins of everyone who can push to the repository.
+
+    GitHub answers 403 unless the token's own account can push.
+    """
+    logins: list[str] = []
+    person: Collaborator
+    async for person in gh.rest.paginate(
+        gh.rest.repos.async_list_collaborators,
+        owner=owner,
+        repo=repo,
+        per_page=PAGE,
+    ):
+        # `permissions` and not `role_name`: an organisation can define roles
+        # with names of its own, and `push` is true for any that include it.
+        if not person.permissions:
+            raise ValueError(f"GitHub sent no permissions for {person.login}")
+        if person.permissions.push:
+            logins.append(person.login)
+    return logins
 
 
 async def events(

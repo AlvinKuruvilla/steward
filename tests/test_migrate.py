@@ -44,7 +44,12 @@ def test_apply_creates_the_schema(conn: sqlite3.Connection) -> None:
     ran = apply(conn)
 
     assert [m.version for m in ran] == [m.version for m in migrations()]
-    assert _tables(conn) == {"events", "repositories", "schema_migrations"}
+    assert _tables(conn) == {
+        "events",
+        "maintainers",
+        "repositories",
+        "schema_migrations",
+    }
 
 
 def test_apply_is_idempotent(conn: sqlite3.Connection) -> None:
