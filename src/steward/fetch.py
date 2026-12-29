@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 from githubkit import GitHub
 from githubkit_schemas.latest.models import Collaborator, PullRequestSimple
 
 from steward.model import Event
-from steward.normalize import events_for_pull_request
+from steward.normalize import events_for_pull_request, opened_id
 
 # GitHub's maximum.
 PAGE = 100
@@ -77,6 +78,89 @@ async def maintainers(gh: GitHub[Any], owner: str, repo: str) -> list[str]:
         if person.permissions.push:
             logins.append(person.login)
     return logins
+
+
+@dataclass(frozen=True, slots=True)
+class Note:
+    """A review comment on one line of the diff."""
+
+    path: str
+    # `None` once new commits have changed the line it was written on.
+    line: int | None
+    html: str
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class Text:
+    """What a person wrote in a description, a comment or a review."""
+
+    html: str
+    url: str
+    notes: list[Note]
+
+
+# Adds `body_html`: the Markdown as GitHub renders it, with mentions and issue
+# numbers linked. Uploaded images get signed URLs that expire within minutes.
+_WITH_HTML = {"Accept": "application/vnd.github.full+json"}
+
+
+async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str, Text]:
+    """The text behind a pull request's events, keyed by `Event.source_id`.
+
+    Empty descriptions are left out, and so are reviews with neither text nor
+    notes.
+    """
+
+    async def pages(method: Any, **where: Any) -> list[dict[str, Any]]:
+        # `json()` rather than the parsed models, which would reject the whole
+        # page over one field this does not read.
+        return [
+            item
+            async for item in gh.rest.paginate(
+                method,
+                map_func=lambda response: response.json(),
+                owner=owner,
+                repo=repo,
+                per_page=PAGE,
+                headers=_WITH_HTML,
+                **where,
+            )
+        ]
+
+    issue, items, diff_comments = await asyncio.gather(
+        gh.rest.issues.async_get(owner, repo, number, headers=_WITH_HTML),
+        pages(gh.rest.issues.async_list_events_for_timeline, issue_number=number),
+        pages(gh.rest.pulls.async_list_review_comments, pull_number=number),
+    )
+
+    notes: dict[int, list[Note]] = {}
+    for comment in diff_comments:
+        notes.setdefault(comment["pull_request_review_id"], []).append(
+            Note(
+                path=comment["path"],
+                line=comment.get("line"),
+                html=comment["body_html"],
+                url=comment["html_url"],
+            )
+        )
+
+    found: dict[str, Text] = {}
+    description = issue.json()
+    if description.get("body_html"):
+        found[opened_id(number)] = Text(
+            description["body_html"], description["html_url"], []
+        )
+    for item in items:
+        if item["event"] not in ("commented", "reviewed"):
+            continue
+        html = item.get("body_html") or ""
+        attached = notes.get(item["id"], []) if item["event"] == "reviewed" else []
+        # A comment is kept even when it renders to nothing, so that one missing
+        # from the answer is one GitHub no longer has.
+        if html or attached or item["event"] == "commented":
+            found[item["node_id"]] = Text(html, item["html_url"], attached)
+    return found
 
 
 async def events(

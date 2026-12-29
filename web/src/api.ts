@@ -63,7 +63,24 @@ export interface Episode {
   derivation: Derivation;
 }
 
+/** A review comment on one line of the diff. */
+export interface Note {
+  path: string;
+  line: number | null;
+  html: string;
+  url: string;
+}
+
+/** What a person wrote in a description, a comment or a review. */
+export interface Text {
+  html: string;
+  url: string;
+  notes: Note[];
+}
+
 export interface Moment {
+  /** The key of this event's text in the `texts` answer. */
+  id: string;
   kind: string;
   occurred_at: string;
   actor: string | null;

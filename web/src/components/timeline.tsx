@@ -14,11 +14,13 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { since, type Episode, type Moment } from "@/api";
+import { since, type Episode, type Moment, type Text } from "@/api";
 import { Avatar } from "@/components/avatar";
 import { StateMark } from "@/components/state-mark";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Written } from "@/components/written";
 
 /** Consecutive events of one kind by one account, shown as one line. */
 interface Run {
@@ -28,7 +30,10 @@ interface Run {
 
 type Entry = { run: Run } | { episode: Episode };
 
-/** Kinds that repeat in bursts. Others keep a line each. */
+/**
+ * Kinds that repeat in bursts. Others keep a line each, and so do a person's
+ * comments.
+ */
 const GROUPED = new Set([
   "commit",
   "force_pushed",
@@ -65,10 +70,13 @@ const icons: Record<string, LucideIcon> = {
 export function Timeline({
   events,
   episodes,
+  texts,
   commitUrl,
 }: {
   events: Moment[];
   episodes: Episode[];
+  /** By event id. `undefined` while loading, `null` if they cannot be read. */
+  texts: Record<string, Text> | null | undefined;
   commitUrl: (oid: string) => string;
 }) {
   return (
@@ -92,7 +100,12 @@ export function Timeline({
             </span>
           </li>
         ) : (
-          <Line key={index} run={entry.run} commitUrl={commitUrl} />
+          <Line
+            key={entry.run.moments[0].id}
+            run={entry.run}
+            texts={texts}
+            commitUrl={commitUrl}
+          />
         ),
       )}
     </ol>
@@ -101,15 +114,19 @@ export function Timeline({
 
 function Line({
   run,
+  texts,
   commitUrl,
 }: {
   run: Run;
+  texts: Record<string, Text> | null | undefined;
   commitUrl: (oid: string) => string;
 }) {
   const last = run.moments[run.moments.length - 1];
-  const spoken =
-    (run.kind === "comment" || run.kind === "review" || run.kind === "opened") &&
-    !last.actor_is_bot;
+  const hasText =
+    run.kind === "comment" || run.kind === "review" || run.kind === "opened";
+  const spoken = hasText && !last.actor_is_bot;
+  // A bot's comment is mostly a status notice, so it waits for a click.
+  const [open, setOpen] = useState(spoken);
   const Icon = icons[run.kind] ?? CircleDot;
 
   return (
@@ -123,7 +140,7 @@ function Line({
           <Icon className="size-3.5 text-muted-foreground" aria-hidden />
         )}
       </span>
-      <span
+      <div
         className={`min-w-0 flex-1 leading-relaxed ${
           spoken ? "text-sm text-foreground" : "text-[13px] text-muted-foreground"
         }`}
@@ -139,7 +156,22 @@ function Line({
           </>
         ) : null}
         {says(run, commitUrl)}
-      </span>
+        {hasText && !spoken ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((was) => !was)}
+            className="ml-2 text-xs underline decoration-border underline-offset-3 hover:text-foreground"
+          >
+            {open ? "hide" : "show"}
+          </button>
+        ) : null}
+        {hasText && open
+          ? run.moments.map((moment) => (
+              <Body key={moment.id} moment={moment} texts={texts} />
+            ))
+          : null}
+      </div>
       <time
         dateTime={last.occurred_at}
         title={new Date(last.occurred_at).toLocaleString()}
@@ -148,6 +180,73 @@ function Line({
         {since(last.occurred_at)} ago
       </time>
     </li>
+  );
+}
+
+/** The text of a description, comment or review, with a review's notes. */
+function Body({
+  moment,
+  texts,
+}: {
+  moment: Moment;
+  texts: Record<string, Text> | null | undefined;
+}) {
+  const [whole, setWhole] = useState(false);
+
+  if (texts === null) return null;
+  if (texts === undefined) return <Skeleton className="mt-2 h-4 w-2/3" />;
+
+  const text = texts[moment.id];
+  if (!text) {
+    // The backend leaves out empty reviews and descriptions but keeps every
+    // comment, so GitHub no longer has this one.
+    return moment.kind === "comment" ? (
+      <p className="pt-1 text-[13px] text-muted-foreground">
+        Deleted from GitHub since it was read.
+      </p>
+    ) : null;
+  }
+
+  // Descriptions run to several screens and would push the replies out of view.
+  // 1500 characters of HTML is an arbitrary cut, about two paragraphs.
+  const long = moment.kind === "opened" && text.html.length > 1500;
+
+  return (
+    <div className="pt-1.5">
+      <div
+        className={
+          long && !whole
+            ? "max-h-60 overflow-hidden mask-b-from-60%"
+            : undefined
+        }
+      >
+        <Written html={text.html} />
+      </div>
+      {long ? (
+        <button
+          type="button"
+          aria-expanded={whole}
+          onClick={() => setWhole((was) => !was)}
+          className="pt-1.5 text-xs text-muted-foreground underline decoration-border underline-offset-3 hover:text-foreground"
+        >
+          {whole ? "Show less" : "Show the whole description"}
+        </button>
+      ) : null}
+      {text.notes.map((note) => (
+        <div key={note.url} className="mt-3 border-l-2 border-border pl-3.5">
+          <a
+            href={note.url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
+          >
+            {note.path}
+            {note.line === null ? "" : `:${note.line}`}
+          </a>
+          <Written html={note.html} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -249,6 +348,7 @@ function entries(reported: Moment[], episodes: Episode[]): Entry[] {
     if (
       run &&
       GROUPED.has(moment.kind) &&
+      (moment.kind !== "comment" || moment.actor_is_bot) &&
       run.kind === moment.kind &&
       run.moments[0].actor === moment.actor
     ) {

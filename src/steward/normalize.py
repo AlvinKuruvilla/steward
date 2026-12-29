@@ -318,6 +318,11 @@ def events_for_pull_request(
     return events
 
 
+def opened_id(number: int) -> str:
+    """The `source_id` of a pull request's `OPENED` event."""
+    return f"pr:{number}:opened"
+
+
 def _opened(pr: PullRequestSimple, timeline: Iterable[Event]) -> Event:
     """The event GitHub never sends, built from the pull request and its timeline."""
     # GitHub emits no timeline item when a pull request opens, so there is no
@@ -329,7 +334,7 @@ def _opened(pr: PullRequestSimple, timeline: Iterable[Event]) -> Event:
         subject_number=pr.number,
         kind=EventKind.OPENED,
         occurred_at=pr.created_at,
-        source_id=f"pr:{pr.number}:opened",
+        source_id=opened_id(pr.number),
         actor=actor,
         actor_type=actor_type,
         # The title at the moment it opened. Nothing else in the timeline
