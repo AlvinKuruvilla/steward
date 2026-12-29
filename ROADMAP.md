@@ -316,4 +316,5 @@ Steward cannot damage a repository before pointing it at one. Against that, a
 workbench that can only watch leaves the maintainer switching tabs to act.
 
 No longer a non-goal: replacing parts of GitHub's UI. Reviewing code is the
-obvious candidate.
+obvious candidate; [`docs/design/0003-facts-and-deltas.md`](docs/design/0003-facts-and-deltas.md)
+records a design for it, unscheduled.
