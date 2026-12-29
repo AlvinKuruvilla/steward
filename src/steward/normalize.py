@@ -51,13 +51,13 @@ from steward.model import (
     EventKind,
     IssueStateReason,
     LabelPayload,
+    OpenedPayload,
     Payload,
     PullRequestReviewState,
     RenamePayload,
     ReviewPayload,
     StateReasonPayload,
     SubjectType,
-    TitlePayload,
     validate_payload,
 )
 
@@ -150,7 +150,7 @@ def events_for_pull_request(
     seconds usually, by up to three weeks in the corpus. The log keeps GitHub's
     timestamp. Clamping it forward is the fold's decision, at read time.
     """
-    events = [_opened(pr)]
+    events: list[Event] = []
 
     for item in timeline:
         kind: EventKind
@@ -308,13 +308,15 @@ def events_for_pull_request(
             )
         )
 
+    events.append(_opened(pr, events))
     events.sort(
         key=lambda event: (event.occurred_at, event.kind is not EventKind.OPENED)
     )
     return events
 
 
-def _opened(pr: PullRequestSimple) -> Event:
+def _opened(pr: PullRequestSimple, timeline: Iterable[Event]) -> Event:
+    """The event GitHub never sends, built from the pull request and its timeline."""
     # GitHub emits no timeline item when a pull request opens, so there is no
     # id to key on. The synthesized one has to be derivable from the pull
     # request alone, or a second sync would insert a second copy.
@@ -329,8 +331,26 @@ def _opened(pr: PullRequestSimple) -> Event:
         actor_type=actor_type,
         # The title at the moment it opened. Nothing else in the timeline
         # reports it, and `renamed` carries every change after.
-        payload=TitlePayload(title=pr.title),
+        payload=OpenedPayload(title=pr.title, draft=_opened_as_draft(pr, timeline)),
     )
+
+
+def _opened_as_draft(pr: PullRequestSimple, timeline: Iterable[Event]) -> bool:
+    """Whether the pull request was a draft when it opened.
+
+    Every change between draft and ready leaves an event, so the first one says
+    what the pull request was before it. With no such event the state never
+    changed, so the current flag is the opening one, on a closed or merged pull
+    request as much as on an open one.
+    """
+    for event in timeline:
+        if event.kind is EventKind.READY_FOR_REVIEW:
+            return True
+        if event.kind is EventKind.CONVERT_TO_DRAFT:
+            return False
+    if not isinstance(pr.draft, bool):
+        raise NormalizationError(f"#{pr.number} has no draft flag and no draft events")
+    return pr.draft
 
 
 def _named(user: object, team: object, node_id: str) -> ActorRef:

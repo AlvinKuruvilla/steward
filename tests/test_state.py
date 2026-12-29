@@ -4,8 +4,8 @@ No database and no network: events come from the recording, through the
 normalizer, into the fold.
 
 The recording is one page of pull requests plus #322, which is older than that
-page and is the case the audit turns on -- opened as a draft, merged, so
-`isDraft` reads false and the draft interval exists only in the events.
+page and is the case the audit turns on -- opened as a draft, marked ready, then
+merged, so `draft` reads false and the interval exists only in the events.
 """
 
 from __future__ import annotations
@@ -27,11 +27,11 @@ from steward.model import (
     Event,
     EventKind,
     LabelPayload,
+    OpenedPayload,
     PullRequestReviewState,
     RenamePayload,
     ReviewPayload,
     SubjectType,
-    TitlePayload,
 )
 from steward.normalize import events_for_pull_request
 from steward.state import (
@@ -148,6 +148,21 @@ def test_a_draft_interval_is_recovered_from_events(
     assert drafts[0].blocked_on is BlockedOn.AUTHOR
 
 
+def test_a_draft_never_marked_ready_waits_on_its_author(
+    by_number: dict[int, list[Event]],
+) -> None:
+    # #556 opened as a draft and was never marked ready before it closed, so its
+    # timeline has no draft event at all.
+    assert not any(
+        e.kind in (EventKind.READY_FOR_REVIEW, EventKind.CONVERT_TO_DRAFT)
+        for e in by_number[556]
+    )
+    first = fold(by_number[556])[0]
+    assert first.state is WorkflowState.DRAFT
+    assert first.blocked_on is BlockedOn.AUTHOR
+    assert first.derivation is Derivation.EVENT
+
+
 def test_an_untriaged_pull_request_says_unknown_rather_than_guessing(
     by_number: dict[int, list[Event]],
 ) -> None:
@@ -184,7 +199,7 @@ def test_the_title_folds_from_the_log(by_number: dict[int, list[Event]]) -> None
 
 def test_a_rename_replaces_the_opening_title() -> None:
     events = [
-        _event(EventKind.OPENED, 0, TitlePayload("first")),
+        _event(EventKind.OPENED, 0, OpenedPayload("first", draft=False)),
         _event(EventKind.RENAMED, 1, RenamePayload(before="first", after="second")),
     ]
     assert summarise(events).title == "second"
@@ -192,7 +207,7 @@ def test_a_rename_replaces_the_opening_title() -> None:
 
 def test_labels_fold_to_what_is_currently_on_it() -> None:
     events = [
-        _event(EventKind.OPENED, 0, TitlePayload("a pull request")),
+        _event(EventKind.OPENED, 0, OpenedPayload("a pull request", draft=False)),
         _event(EventKind.LABELED, 1, LabelPayload("bug")),
         _event(EventKind.LABELED, 2, LabelPayload("urgent")),
         _event(EventKind.UNLABELED, 3, LabelPayload("bug")),

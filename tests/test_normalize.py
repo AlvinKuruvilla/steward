@@ -23,7 +23,7 @@ import httpx
 import pytest
 from githubkit import GitHub
 
-from steward.model import EventKind, validate_payload
+from steward.model import EventKind, OpenedPayload, validate_payload
 from steward.normalize import IGNORED, KIND_FOR_EVENT, events_for_pull_request
 
 FIXTURE = Path(__file__).parent / "data" / "precogly_rest_timeline.json"
@@ -102,6 +102,31 @@ def test_payloads_match_their_kinds(github: GitHub[Any]) -> None:
     for pr, timeline in _pulls_and_timelines(github):
         for event in events_for_pull_request(pr, timeline):
             validate_payload(event.kind, event.payload)
+
+
+@pytest.mark.parametrize(
+    ("number", "opened_as_draft"),
+    [
+        (322, True),  # marked ready, merged
+        (554, True),  # marked ready, converted back, marked ready again
+        (556, True),  # no draft events, still a draft when it closed
+        (559, False),  # converted to a draft after opening
+        (553, False),  # no draft events, never a draft
+    ],
+)
+def test_opened_says_whether_it_was_a_draft(
+    github: GitHub[Any], number: int, opened_as_draft: bool
+) -> None:
+    pr, timeline = next(
+        pair for pair in _pulls_and_timelines(github) if pair[0].number == number
+    )
+    opened = next(
+        event
+        for event in events_for_pull_request(pr, timeline)
+        if event.kind is EventKind.OPENED
+    )
+    assert isinstance(opened.payload, OpenedPayload)
+    assert opened.payload.draft is opened_as_draft
 
 
 def test_events_are_ordered_by_time(github: GitHub[Any]) -> None:

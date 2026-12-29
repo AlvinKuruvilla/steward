@@ -19,10 +19,10 @@ from steward.model import (
     Event,
     EventKind,
     LabelPayload,
+    OpenedPayload,
     PullRequestReviewState,
     RenamePayload,
     ReviewPayload,
-    TitlePayload,
 )
 
 
@@ -165,21 +165,11 @@ def current(events: Iterable[Event]) -> Interval | None:
 
 
 def _opened_as_draft(ordered: Sequence[Event]) -> bool:
-    """Whether the pull request was opened as a draft.
-
-    GitHub emits no event for it, and `isDraft` reads false on every merged pull
-    request whatever it was opened as. Whichever of the two draft events comes
-    first says what the pull request was before it.
-
-    One opened as a draft and never marked ready emits neither, and reads here
-    as not a draft. No event in the log carries the opening state.
-    """
-    for event in ordered:
-        if event.kind is EventKind.READY_FOR_REVIEW:
-            return True
-        if event.kind is EventKind.CONVERT_TO_DRAFT:
-            return False
-    return False
+    """Whether the pull request was opened as a draft, from its OPENED event."""
+    return any(
+        isinstance(event.payload, OpenedPayload) and event.payload.draft
+        for event in ordered
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +207,7 @@ def summarise(events: Iterable[Event]) -> Summary:
         payload = event.payload
         if event.kind is EventKind.OPENED:
             author, author_is_bot = event.actor, event.actor_type is ActorType.BOT
-            if isinstance(payload, TitlePayload):
+            if isinstance(payload, OpenedPayload):
                 title = payload.title
         elif event.kind is EventKind.RENAMED and isinstance(payload, RenamePayload):
             title = payload.after
