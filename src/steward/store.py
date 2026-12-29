@@ -100,6 +100,48 @@ def record_sync(conn: sqlite3.Connection, repo_id: int) -> None:
         )
 
 
+def replace_maintainers(
+    conn: sqlite3.Connection, repo_id: int, logins: Iterable[str] | None
+) -> None:
+    """Replace the repository's maintainers with `logins`.
+
+    `None` records that the list could not be read.
+    """
+    # One transaction, so a reader never sees the old list gone and the new one
+    # not yet there.
+    with conn:
+        conn.execute("DELETE FROM maintainers WHERE repo_id = ?", (repo_id,))
+        if logins is not None:
+            conn.executemany(
+                "INSERT INTO maintainers (repo_id, login) VALUES (?, ?)",
+                [(repo_id, login) for login in set(logins)],
+            )
+        conn.execute(
+            "UPDATE repositories SET maintainers_read_at = "
+            "CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END "
+            "WHERE id = ?",
+            (logins is not None, repo_id),
+        )
+
+
+def read_maintainers(
+    conn: sqlite3.Connection, owner: str, name: str
+) -> frozenset[str] | None:
+    """The repository's maintainers as of its last sync, or `None` with no list."""
+    row = conn.execute(
+        "SELECT id, maintainers_read_at FROM repositories WHERE owner = ? AND name = ?",
+        (owner, name),
+    ).fetchone()
+    if row is None or row[1] is None:
+        return None
+    return frozenset(
+        login
+        for (login,) in conn.execute(
+            "SELECT login FROM maintainers WHERE repo_id = ?", (row[0],)
+        )
+    )
+
+
 SELECT_EVENTS = """
 SELECT e.subject_number, e.kind, e.occurred_at, e.source_id,
        e.actor, e.actor_type, e.payload

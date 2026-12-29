@@ -70,6 +70,16 @@ async def run(owner: str, name: str, *, token: str, database: Path) -> Progress:
                     state.pull_requests += 1
                     state.new += added
                     state.seen += already
+                # Asked of the repository rather than learned from a 403, which
+                # GitHub also sends for a rate limit.
+                access = repository.parsed_data.permissions
+                store.replace_maintainers(
+                    conn,
+                    repo_id,
+                    await fetch.maintainers(gh, owner, name)
+                    if access and access.push
+                    else None,
+                )
                 store.record_sync(conn, repo_id)
     # Recorded on the progress rather than raised: the caller is a background
     # task, and a traceback nobody sees is worse than a message in the UI.
