@@ -8,6 +8,7 @@ guarded against.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,8 @@ import httpx
 import pytest
 from githubkit import GitHub
 
-from steward.fetch import pull_requests, timeline
+from steward.fetch import pull_requests, tags, timeline
+from steward.holds import Tag
 
 FIXTURE = Path(__file__).parent / "data" / "precogly_rest_timeline.json"
 NEXT = '<https://api.github.com{path}?page=2>; rel="next"'
@@ -81,3 +83,42 @@ async def test_a_single_page_is_not_requested_twice(recorded: dict[str, Any]) ->
     read = [pr async for pr in pull_requests(gh, "precogly", "precogly")]
     assert len(read) == len(recorded["pulls"])
     assert calls == 1
+
+
+def _refs(nodes: list[Any], after: str | None = None) -> httpx.Response:
+    """One GraphQL page of tags. `after` is the cursor of the page that follows."""
+    page_info = {"hasNextPage": after is not None, "endCursor": after}
+    refs = {"pageInfo": page_info, "nodes": nodes}
+    return httpx.Response(200, json={"data": {"repository": {"refs": refs}}})
+
+
+async def test_tags_are_dated_and_read_past_the_first_page() -> None:
+    annotated = {
+        "name": "v0.1.0",
+        "target": {"tagger": {"date": "2026-04-28T16:42:29+05:30"}},
+    }
+    lightweight = {
+        "name": "v0.5.0",
+        "target": {"committedDate": "2026-12-05T05:08:16Z"},
+    }
+    on_a_tree = {"name": "a-tree", "target": {}}
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/graphql"
+        if json.loads(request.content)["variables"].get("cursor") == "second":
+            return _refs([lightweight, on_a_tree])
+        return _refs([annotated], after="second")
+
+    gh: GitHub[Any] = GitHub("recorded", async_transport=httpx.MockTransport(replay))
+
+    assert await tags(gh, "precogly", "precogly") == [
+        Tag("v0.1.0", datetime(2026, 4, 28, 11, 12, 29, tzinfo=UTC)),
+        Tag("v0.5.0", datetime(2026, 12, 5, 5, 8, 16, tzinfo=UTC)),
+    ]
+
+
+async def test_a_repository_without_tags_has_none() -> None:
+    gh: GitHub[Any] = GitHub(
+        "recorded", async_transport=httpx.MockTransport(lambda _: _refs([]))
+    )
+    assert await tags(gh, "octocat", "Hello-World") == []

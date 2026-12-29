@@ -80,6 +80,7 @@ async def run(owner: str, name: str, *, token: str, database: Path) -> Progress:
                     if access and access.push
                     else None,
                 )
+                store.replace_tags(conn, repo_id, await fetch.tags(gh, owner, name))
                 store.record_sync(conn, repo_id)
     # Recorded on the progress rather than raised: the caller is a background
     # task, and a traceback nobody sees is worse than a message in the UI.

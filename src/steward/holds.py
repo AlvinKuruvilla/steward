@@ -57,7 +57,7 @@ class Tag:
     """A git tag, named as GitHub sends it."""
 
     name: str
-    # The tagger's date, or the commit's for a tag that has no tagger.
+    # The tagger's date for an annotated tag, the commit's for a lightweight one.
     dated_at: datetime
 
 

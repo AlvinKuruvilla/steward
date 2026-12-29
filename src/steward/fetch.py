@@ -11,6 +11,7 @@ from typing import Any
 from githubkit import GitHub
 from githubkit_schemas.latest.models import Collaborator, PullRequestSimple
 
+from steward.holds import Tag
 from steward.model import Event, SubjectType
 from steward.normalize import cross_reference_id, events_for_pull_request, opened_id
 
@@ -79,6 +80,46 @@ async def maintainers(gh: GitHub[Any], owner: str, repo: str) -> list[str]:
         if person.permissions.push:
             logins.append(person.login)
     return logins
+
+
+# GraphQL, where every other read here is REST: REST lists tags without dates,
+# so reading each one's date would take another request per tag.
+#
+# `cursor` is the variable name githubkit's paginator fills in.
+_TAGS = """
+query ($owner: String!, $repo: String!, $page: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    refs(refPrefix: "refs/tags/", first: $page, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        name
+        target {
+          ... on Commit { committedDate }
+          ... on Tag { tagger { date } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+async def tags(gh: GitHub[Any], owner: str, repo: str) -> list[Tag]:
+    """Every tag in the repository that has a date.
+
+    The date is the tagger's for an annotated tag and the commit's for a
+    lightweight one.
+    """
+    found: list[Tag] = []
+    variables = {"owner": owner, "repo": repo, "page": PAGE}
+    async for page in gh.graphql.paginate(_TAGS, variables):
+        for node in page["repository"]["refs"]["nodes"]:
+            target = node["target"]
+            tagger = target.get("tagger") or {}
+            date = target.get("committedDate") or tagger.get("date")
+            if date is not None:
+                found.append(Tag(node["name"], datetime.fromisoformat(date)))
+    return found
 
 
 @dataclass(frozen=True, slots=True)
