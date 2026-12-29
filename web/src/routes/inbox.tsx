@@ -6,6 +6,7 @@ import { Link, useNavigate, useOutletContext } from "react-router";
 import {
   get,
   githubUrl,
+  openInBrowser,
   since,
   type Repository,
   type Standing,
@@ -155,10 +156,8 @@ export function Component() {
         },
         openExternally: () => {
           if (at && repository) {
-            window.open(
+            openInBrowser(
               githubUrl(repository.owner, repository.name, at.number),
-              "_blank",
-              "noreferrer",
             );
           }
         },
@@ -374,17 +373,21 @@ function Row({
         {since(waitingSince ?? standing.since)}
       </span>
 
-      <a
-        href={githubUrl(repository.owner, repository.name, standing.number)}
-        target="_blank"
-        rel="noreferrer"
-        onClick={(event) => event.stopPropagation()}
+      {/* A button, because the row is already a link and links cannot nest. */}
+      <button
+        type="button"
+        onClick={(event) => {
+          event.preventDefault();
+          openInBrowser(
+            githubUrl(repository.owner, repository.name, standing.number),
+          );
+        }}
         title="Open on GitHub"
         className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
       >
         <ExternalLink className="size-3.5" aria-hidden />
         <span className="sr-only">Open #{standing.number} on GitHub</span>
-      </a>
+      </button>
     </Link>
   );
 }

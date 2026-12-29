@@ -143,6 +143,15 @@ export function since(when: string, until?: string | null): string {
   return `${Math.round(minutes / 1440)}d`;
 }
 
+/**
+ * Open a page in the browser.
+ *
+ * Not `window.open`, which does nothing in the desktop window.
+ */
+export function openInBrowser(url: string): void {
+  void invoke("plugin:shell|open", { path: url });
+}
+
 /** Where a pull request lives on GitHub. */
 export function githubUrl(
   owner: string,
