@@ -26,7 +26,10 @@ FIXTURE = Path(__file__).parent / "data" / "precogly_repository.json"
 REPOSITORY = "/repos/precogly/precogly"
 ROLES = ("pull", "triage", "push", "maintain", "admin")
 
-V0_5_0 = {"name": "v0.5.0", "target": {"committedDate": "2026-12-05T05:08:16Z"}}
+V0_5_0 = {
+    "name": "v0.5.0",
+    "target": {"__typename": "Commit", "committedDate": "2026-12-05T05:08:16Z"},
+}
 
 Sync = Callable[..., Any]
 
