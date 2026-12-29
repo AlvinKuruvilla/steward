@@ -28,6 +28,24 @@ export interface LastReply {
   author_active_at: string | null;
 }
 
+/** What a hold waits for. */
+export type Until =
+  | { kind: "version"; version: string }
+  | { kind: "pull"; number: number }
+  | { kind: "reply"; login: string };
+
+export interface Held {
+  until: Until;
+  placed_at: string;
+  /** Null while the hold stands. */
+  lifted_at: string | null;
+  /**
+   * The tag's name; `MERGED` or `CLOSED`; `comment` or `review`; or GitHub's
+   * name for a reaction, such as `THUMBS_UP`.
+   */
+  lifted_by: string | null;
+}
+
 export interface Standing {
   number: number;
   title: string | null;
@@ -44,6 +62,7 @@ export interface Standing {
   last_at: string | null;
   maintainers_known: boolean;
   reply: LastReply | null;
+  hold: Held | null;
 }
 
 export interface Repository {
@@ -158,6 +177,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } | null;
     throw new Error(problem?.detail ?? `${response.status} from ${path}`);
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -171,6 +191,18 @@ export function post<T>(path: string, body: unknown): Promise<T> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export function put<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function remove(path: string): Promise<void> {
+  return request<void>(path, { method: "DELETE" });
 }
 
 /**

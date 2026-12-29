@@ -14,6 +14,7 @@ import {
   type Standing,
 } from "@/api";
 import { Avatar } from "@/components/avatar";
+import { Hold } from "@/components/hold";
 import { Label } from "@/components/label";
 import { StateMark } from "@/components/state-mark";
 import { Timeline } from "@/components/timeline";
@@ -58,6 +59,14 @@ export function Component() {
   const { standing, episodes, events } = data;
   const opened = events.find((event) => event.kind === "opened");
   const known = new Set(events.map((event) => event.id));
+  const finished = standing.state === "MERGED" || standing.state === "CLOSED";
+  const people = [
+    ...new Set(
+      events.flatMap(({ actor, actor_is_bot }) =>
+        actor && !actor_is_bot ? [actor] : [],
+      ),
+    ),
+  ];
   const unread = Object.keys(conversation.data?.texts ?? {}).filter(
     (id) => !known.has(id),
   );
@@ -107,6 +116,12 @@ export function Component() {
       </header>
 
       <Verdict standing={standing} />
+
+      {finished ? null : (
+        <section aria-label="Hold" className="px-5 pt-3">
+          <Hold owner={owner} name={name} standing={standing} people={people} />
+        </section>
+      )}
 
       <div className="grid gap-x-12 gap-y-8 pt-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
         <section aria-label="Timeline">
