@@ -65,9 +65,24 @@ class Interval:
     derivation: Derivation
 
 
-# Merging also closes, and both can carry the same timestamp. The tie breaks
-# toward MERGED.
-_TERMINAL = {EventKind.MERGED: 0, EventKind.CLOSED: 1}
+@dataclass(frozen=True, slots=True)
+class _Standing:
+    """A workflow state, who it is blocked on, and how that answer was derived."""
+
+    state: WorkflowState
+    blocked_on: BlockedOn
+    derivation: Derivation = Derivation.EVENT
+
+
+_DRAFT = _Standing(WorkflowState.DRAFT, BlockedOn.AUTHOR)
+# An untriaged pull request has no answer until steward.toml supplies one.
+_UNTRIAGED = _Standing(WorkflowState.UNTRIAGED, BlockedOn.UNKNOWN, Derivation.UNKNOWN)
+_REVIEW_WAIT = _Standing(WorkflowState.REVIEW_WAIT, BlockedOn.REVIEWER)
+_CHANGES_REQUESTED = _Standing(WorkflowState.CHANGES_REQUESTED, BlockedOn.AUTHOR)
+_RE_REVIEW_WAIT = _Standing(WorkflowState.RE_REVIEW_WAIT, BlockedOn.REVIEWER)
+_APPROVED = _Standing(WorkflowState.APPROVED, BlockedOn.MERGER)
+_MERGED = _Standing(WorkflowState.MERGED, BlockedOn.NOBODY)
+_CLOSED = _Standing(WorkflowState.CLOSED, BlockedOn.NOBODY)
 
 
 def fold(events: Iterable[Event]) -> list[Interval]:
@@ -77,54 +92,28 @@ def fold(events: Iterable[Event]) -> list[Interval]:
     """
     ordered = sorted(
         events,
-        key=lambda event: (
-            event.occurred_at,
-            event.kind is not EventKind.OPENED,
-            _TERMINAL.get(event.kind, 0),
-        ),
+        key=lambda event: (event.occurred_at, event.kind is not EventKind.OPENED),
     )
     if not ordered:
         return []
 
-    draft = _opened_as_draft(ordered)
-    state = WorkflowState.DRAFT if draft else WorkflowState.UNTRIAGED
-    blocked = BlockedOn.AUTHOR if draft else BlockedOn.UNKNOWN
-    # An untriaged pull request has no answer until steward.toml supplies one.
-    derivation = Derivation.EVENT if draft else Derivation.UNKNOWN
-
-    intervals: list[Interval] = []
-    start = ordered[0].occurred_at
+    # `closed` is kept apart from `standing` so that reviews and pushes arriving
+    # while the pull request is closed still update `standing`, which reopening
+    # then shows.
+    standing = _DRAFT if _opened_as_draft(ordered) else _UNTRIAGED
+    closed = False
     requested = False
 
-    def switch(
-        at: datetime,
-        to: WorkflowState,
-        on: BlockedOn,
-        how: Derivation = Derivation.EVENT,
-    ) -> None:
-        nonlocal state, blocked, derivation, start
-        if to is state and on is blocked:
-            return
-        if at > start:
-            intervals.append(Interval(start, at, state, blocked, derivation))
-        state, blocked, derivation, start = to, on, how, at
+    intervals: list[Interval] = []
+    shown = standing
+    start = ordered[0].occurred_at
 
     for event in ordered:
-        when = event.occurred_at
-
         if event.kind is EventKind.CONVERT_TO_DRAFT:
-            switch(when, WorkflowState.DRAFT, BlockedOn.AUTHOR)
+            standing = _DRAFT
 
         elif event.kind is EventKind.READY_FOR_REVIEW:
-            if requested:
-                switch(when, WorkflowState.REVIEW_WAIT, BlockedOn.REVIEWER)
-            else:
-                switch(
-                    when,
-                    WorkflowState.UNTRIAGED,
-                    BlockedOn.UNKNOWN,
-                    Derivation.UNKNOWN,
-                )
+            standing = _REVIEW_WAIT if requested else _UNTRIAGED
 
         elif event.kind is EventKind.REVIEW_REQUESTED:
             # A request to a bot asks no person. Counting it would leave the
@@ -134,8 +123,8 @@ def fold(events: Iterable[Event]) -> list[Interval]:
             if isinstance(asked, ActorRef) and asked.type is ActorType.BOT:
                 continue
             requested = True
-            if state is not WorkflowState.DRAFT:
-                switch(when, WorkflowState.REVIEW_WAIT, BlockedOn.REVIEWER)
+            if standing is not _DRAFT:
+                standing = _REVIEW_WAIT
 
         elif event.kind is EventKind.REVIEW:
             # A COMMENTED review creates no obligation: GitHub recorded neither
@@ -144,25 +133,40 @@ def fold(events: Iterable[Event]) -> list[Interval]:
             if not isinstance(payload, ReviewPayload):
                 continue
             if payload.state is PullRequestReviewState.CHANGES_REQUESTED:
-                switch(when, WorkflowState.CHANGES_REQUESTED, BlockedOn.AUTHOR)
+                standing = _CHANGES_REQUESTED
             elif payload.state is PullRequestReviewState.APPROVED:
-                switch(when, WorkflowState.APPROVED, BlockedOn.MERGER)
+                standing = _APPROVED
 
         elif event.kind in (EventKind.COMMIT, EventKind.FORCE_PUSHED):
             # New work answers a review, approving or otherwise.
-            if state in (WorkflowState.CHANGES_REQUESTED, WorkflowState.APPROVED):
-                switch(when, WorkflowState.RE_REVIEW_WAIT, BlockedOn.REVIEWER)
-
-        elif event.kind is EventKind.MERGED:
-            switch(when, WorkflowState.MERGED, BlockedOn.NOBODY)
-            break
+            if standing in (_CHANGES_REQUESTED, _APPROVED):
+                standing = _RE_REVIEW_WAIT
 
         elif event.kind is EventKind.CLOSED:
-            switch(when, WorkflowState.CLOSED, BlockedOn.NOBODY)
+            closed = True
+
+        elif event.kind is EventKind.REOPENED:
+            closed = False
+
+        merged = event.kind is EventKind.MERGED
+        now = _MERGED if merged else _CLOSED if closed else standing
+        if now != shown:
+            # Events can share a second, so a state can be replaced the moment
+            # it starts. No interval is recorded for it.
+            if event.occurred_at > start:
+                intervals.append(_interval(start, event.occurred_at, shown))
+            shown, start = now, event.occurred_at
+        # Merging also closes, sometimes in the same second. Stopping here keeps
+        # a CLOSED that sorts after its MERGED from replacing it.
+        if merged:
             break
 
-    intervals.append(Interval(start, None, state, blocked, derivation))
+    intervals.append(_interval(start, None, shown))
     return intervals
+
+
+def _interval(start: datetime, end: datetime | None, during: _Standing) -> Interval:
+    return Interval(start, end, during.state, during.blocked_on, during.derivation)
 
 
 def current(events: Iterable[Event]) -> Interval | None:

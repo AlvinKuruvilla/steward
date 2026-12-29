@@ -165,6 +165,39 @@ def test_merging_beats_closing_on_a_tied_timestamp() -> None:
         assert answer.state is WorkflowState.MERGED
 
 
+def test_a_reopened_pull_request_goes_back_to_where_it_stood() -> None:
+    events = [
+        _event(EventKind.OPENED, 0),
+        _event(EventKind.REVIEW_REQUESTED, 1, ActorRef("ada", ActorType.USER)),
+        _event(EventKind.CLOSED, 2),
+        _event(EventKind.REOPENED, 3),
+    ]
+    assert [i.state for i in fold(events)] == [
+        WorkflowState.UNTRIAGED,
+        WorkflowState.REVIEW_WAIT,
+        WorkflowState.CLOSED,
+        WorkflowState.REVIEW_WAIT,
+    ]
+
+
+def test_a_review_while_closed_shows_only_after_reopening() -> None:
+    changes = ReviewPayload(PullRequestReviewState.CHANGES_REQUESTED)
+    closed = [
+        _event(EventKind.OPENED, 0),
+        _event(EventKind.CLOSED, 1),
+        _event(EventKind.REVIEW, 2, changes),
+    ]
+    answer = current(closed)
+    assert answer is not None
+    assert answer.state is WorkflowState.CLOSED
+    # Closed since minute 1: the review did not start a new interval.
+    assert answer.start.minute == 1
+
+    answer = current([*closed, _event(EventKind.REOPENED, 3)])
+    assert answer is not None
+    assert answer.state is WorkflowState.CHANGES_REQUESTED
+
+
 def test_a_push_after_approval_returns_it_to_a_reviewer() -> None:
     events = [
         _event(EventKind.OPENED, 0),
