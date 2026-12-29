@@ -103,6 +103,13 @@ def fold(events: Iterable[Event]) -> list[Interval]:
     standing = _DRAFT if _opened_as_draft(ordered) else _UNTRIAGED
     closed = False
     requested = False
+    # Requests still open, by login or team slug. A person's approval or request
+    # for changes answers the review request made of them. A team's review
+    # request stays open until it is withdrawn, because a review names the person
+    # and not the team. `unasked` is the standing to go back to if every request
+    # is withdrawn while the pull request is still in REVIEW_WAIT.
+    asked: set[str] = set()
+    unasked = _UNTRIAGED
 
     intervals: list[Interval] = []
     shown = standing
@@ -113,18 +120,30 @@ def fold(events: Iterable[Event]) -> list[Interval]:
             standing = _DRAFT
 
         elif event.kind is EventKind.READY_FOR_REVIEW:
+            unasked = _UNTRIAGED
             standing = _REVIEW_WAIT if requested else _UNTRIAGED
 
         elif event.kind is EventKind.REVIEW_REQUESTED:
             # A request to a bot asks no person. Counting it would leave the
             # pull request waiting on a reviewer after the bot had commented,
             # because a COMMENTED review ends no wait.
-            asked = event.payload
-            if isinstance(asked, ActorRef) and asked.type is ActorType.BOT:
+            reviewer = event.payload
+            if not isinstance(reviewer, ActorRef) or reviewer.type is ActorType.BOT:
                 continue
             requested = True
-            if standing is not _DRAFT:
-                standing = _REVIEW_WAIT
+            asked.add(reviewer.name)
+            if standing not in (_DRAFT, _REVIEW_WAIT):
+                unasked, standing = standing, _REVIEW_WAIT
+
+        elif event.kind is EventKind.REVIEW_REQUEST_REMOVED:
+            reviewer = event.payload
+            if not isinstance(reviewer, ActorRef) or reviewer.name not in asked:
+                continue
+            asked.remove(reviewer.name)
+            if not asked:
+                requested = False
+                if standing is _REVIEW_WAIT:
+                    standing = unasked
 
         elif event.kind is EventKind.REVIEW:
             # A COMMENTED review creates no obligation: GitHub recorded neither
@@ -136,6 +155,10 @@ def fold(events: Iterable[Event]) -> list[Interval]:
                 standing = _CHANGES_REQUESTED
             elif payload.state is PullRequestReviewState.APPROVED:
                 standing = _APPROVED
+            else:
+                continue
+            if event.actor is not None:
+                asked.discard(event.actor)
 
         elif event.kind in (EventKind.COMMIT, EventKind.FORCE_PUSHED):
             # New work answers a review, approving or otherwise.

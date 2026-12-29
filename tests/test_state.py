@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
@@ -153,6 +154,78 @@ def test_a_person_or_team_asked_beside_a_bot_still_holds_it(asked: ActorRef) -> 
     assert answer is not None
     assert answer.state is WorkflowState.REVIEW_WAIT
     assert answer.blocked_on is BlockedOn.REVIEWER
+
+
+ADA = ActorRef("ada", ActorType.USER)
+BOB = ActorRef("bob", ActorType.USER)
+APPROVED = ReviewPayload(PullRequestReviewState.APPROVED)
+
+
+def _review(minute: int, by: str, payload: ReviewPayload) -> Event:
+    return replace(_event(EventKind.REVIEW, minute, payload), actor=by)
+
+
+@pytest.mark.parametrize(
+    ("events", "state"),
+    [
+        pytest.param(
+            [
+                _event(EventKind.REVIEW_REQUESTED, 1, ADA),
+                _event(EventKind.REVIEW_REQUEST_REMOVED, 2, ADA),
+            ],
+            WorkflowState.UNTRIAGED,
+            id="the only request",
+        ),
+        pytest.param(
+            [
+                _event(EventKind.REVIEW_REQUESTED, 1, ADA),
+                _event(EventKind.REVIEW_REQUESTED, 2, BOB),
+                _event(EventKind.REVIEW_REQUEST_REMOVED, 3, ADA),
+            ],
+            WorkflowState.REVIEW_WAIT,
+            id="one of two",
+        ),
+        pytest.param(
+            [
+                _event(EventKind.REVIEW_REQUESTED, 1, ADA),
+                _review(2, "ada", APPROVED),
+                _event(EventKind.REVIEW_REQUESTED, 3, BOB),
+                _event(EventKind.REVIEW_REQUEST_REMOVED, 4, BOB),
+            ],
+            WorkflowState.APPROVED,
+            id="a second one after an approval",
+        ),
+        pytest.param(
+            [
+                _event(EventKind.CONVERT_TO_DRAFT, 1),
+                _event(EventKind.REVIEW_REQUESTED, 2, ADA),
+                _event(EventKind.REVIEW_REQUEST_REMOVED, 3, ADA),
+                _event(EventKind.READY_FOR_REVIEW, 4),
+            ],
+            WorkflowState.UNTRIAGED,
+            id="while a draft",
+        ),
+    ],
+)
+def test_a_withdrawn_request_no_longer_holds_it(
+    events: list[Event], state: WorkflowState
+) -> None:
+    answer = current([_event(EventKind.OPENED, 0), *events])
+    assert answer is not None
+    assert answer.state is state
+
+
+def test_a_draft_reviewed_before_it_was_ready_waits_on_a_reviewer() -> None:
+    events = [
+        _event(EventKind.OPENED, 0),
+        _event(EventKind.REVIEW_REQUESTED, 1, ADA),
+        _review(2, "ada", APPROVED),
+        _event(EventKind.CONVERT_TO_DRAFT, 3),
+        _event(EventKind.READY_FOR_REVIEW, 4),
+    ]
+    answer = current(events)
+    assert answer is not None
+    assert answer.state is WorkflowState.REVIEW_WAIT
 
 
 def test_merging_beats_closing_on_a_tied_timestamp() -> None:
