@@ -1,6 +1,13 @@
 import { useState } from "react";
 
 import { since, type Standing, type Until } from "@/api";
+import { Avatar } from "@/components/avatar";
+import {
+  Autocomplete,
+  AutocompleteContent,
+  AutocompleteInput,
+  AutocompleteItem,
+} from "@/components/ui/autocomplete";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -103,6 +110,12 @@ function PlaceHold({
   const [kind, setKind] = useState<Until["kind"]>("version");
   const [value, setValue] = useState("");
   const until = condition(kind, value.trim());
+  const field = {
+    autoFocus: true,
+    className: "h-7 w-48 font-mono text-xs md:text-xs",
+    "aria-label": kinds[kind].label,
+    placeholder: kinds[kind].placeholder,
+  };
 
   return (
     <form
@@ -139,20 +152,34 @@ function PlaceHold({
           </SelectGroup>
         </SelectContent>
       </Select>
-      <Input
-        autoFocus
-        className="h-7 w-44 font-mono text-xs md:text-xs"
-        aria-label={kinds[kind].label}
-        placeholder={kinds[kind].placeholder}
-        list={kind === "reply" ? "hold-people" : undefined}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
-      <datalist id="hold-people">
-        {people.map((login) => (
-          <option key={login} value={login} />
-        ))}
-      </datalist>
+      {kind === "reply" ? (
+        <Autocomplete
+          items={people}
+          value={value}
+          onValueChange={setValue}
+          openOnInputClick
+        >
+          <AutocompleteInput {...field} />
+          <AutocompleteContent>
+            {(login: string) => (
+              <AutocompleteItem
+                key={login}
+                value={login}
+                className="font-mono text-xs"
+              >
+                <Avatar login={login} size={16} />
+                <span className="truncate">{login}</span>
+              </AutocompleteItem>
+            )}
+          </AutocompleteContent>
+        </Autocomplete>
+      ) : (
+        <Input
+          {...field}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      )}
       <Button type="submit" size="sm" disabled={!until || pending}>
         Hold
       </Button>
