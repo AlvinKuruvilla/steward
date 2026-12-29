@@ -7,6 +7,7 @@ going", so progress is kept here rather than in either caller.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,6 +19,8 @@ from githubkit.throttling import LocalThrottler
 from steward import fetch, store
 from steward.holds import Replied
 from steward.migrate import connect
+from steward.model import Event
+from steward.state import FINISHED, current
 
 
 @dataclass
@@ -42,6 +45,12 @@ class Progress:
 # first rather than starting a competing read of the same history.
 _progress: dict[tuple[str, str], Progress] = {}
 _tasks: dict[tuple[str, str], asyncio.Task[Progress]] = {}
+
+
+def _events(
+    conn: sqlite3.Connection, owner: str, name: str, number: int
+) -> list[Event]:
+    return store.read_events(conn, owner, name, number=number).get(number, [])
 
 
 def progress(owner: str, name: str) -> Progress | None:
@@ -87,13 +96,21 @@ async def run(owner: str, name: str, *, token: str, database: Path) -> Progress:
                 # write after it fail with "database is locked".
                 with conn:
                     holds = store.read_holds(conn, owner, name)
+                    finished = {
+                        number
+                        for number in holds
+                        if (now := current(_events(conn, owner, name, number)))
+                        and now.state in FINISHED
+                    }
+                for number in finished:
+                    store.clear_hold(conn, owner, name, number)
                 store.replace_reactions(
                     conn,
                     repo_id,
                     {
                         number: await fetch.reactions(gh, owner, name, number)
                         for number, hold in holds.items()
-                        if isinstance(hold.until, Replied)
+                        if number not in finished and isinstance(hold.until, Replied)
                     },
                 )
                 store.record_sync(conn, repo_id)

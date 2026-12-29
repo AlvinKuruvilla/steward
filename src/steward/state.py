@@ -39,6 +39,10 @@ class WorkflowState(StrEnum):
     CLOSED = "CLOSED"
 
 
+# The states of a pull request that needs nothing more from anyone.
+FINISHED = frozenset({WorkflowState.MERGED, WorkflowState.CLOSED})
+
+
 class BlockedOn(StrEnum):
     AUTHOR = "AUTHOR"
     REVIEWER = "REVIEWER"

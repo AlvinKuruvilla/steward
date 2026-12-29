@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from steward.model import Event, EventKind
-from steward.state import WorkflowState, current
+from steward.state import FINISHED, WorkflowState, current
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -32,6 +32,12 @@ class Tagged:
     # `tokio-util` in `tokio-util-0.7.20`. `None` for a tag without one.
     package: str | None
     version: Version
+
+    def __str__(self) -> str:
+        """The tag name without a `v`, which `parse_tag` reads back."""
+        prefix = f"{self.package}-" if self.package else ""
+        version = self.version
+        return f"{prefix}{version.major}.{version.minor}.{version.patch}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +137,7 @@ def _closed(events: list[Event]) -> Lifted | None:
     now = current(events)
     # Read from the pull request's current state, so reopening it puts the hold
     # back.
-    if now is None or now.state not in (WorkflowState.MERGED, WorkflowState.CLOSED):
+    if now is None or now.state not in FINISHED:
         return None
     return Lifted(now.start, now.state)
 

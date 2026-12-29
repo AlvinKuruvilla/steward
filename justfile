@@ -25,8 +25,9 @@ serve:
 db:
     sqlite3 {{data_dir}}/steward.db
 
-# Throw the development database away. Everything in it can be synced again.
-# The rules in steward.toml, beside it, cannot, so they stay.
+# Throw the development database away. Everything in it can be synced again
+# except the holds. The rules in steward.toml, beside it, cannot be either, so
+# that file stays.
 clean:
     rm -f {{data_dir}}/steward.db {{data_dir}}/steward.db-wal {{data_dir}}/steward.db-shm
 
