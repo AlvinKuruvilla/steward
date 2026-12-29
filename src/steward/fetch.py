@@ -89,6 +89,7 @@ class Note:
     line: int | None
     html: str
     url: str
+    reactions: dict[str, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,12 +98,26 @@ class Text:
 
     html: str
     url: str
+    # How many accounts left each reaction, by GitHub's name for it (`+1`,
+    # `heart`). Reactions nobody left are absent. Always empty for a review,
+    # because GitHub's timeline sends none for one.
+    reactions: dict[str, int]
     notes: list[Note]
 
 
 # Adds `body_html`: the Markdown as GitHub renders it, with mentions and issue
 # numbers linked. Uploaded images get signed URLs that expire within minutes.
 _WITH_HTML = {"Accept": "application/vnd.github.full+json"}
+
+
+def _reactions(item: dict[str, Any]) -> dict[str, int]:
+    counts = item.get("reactions") or {}
+    # GitHub sends a total and a URL beside the counts.
+    return {
+        name: count
+        for name, count in counts.items()
+        if name not in ("total_count", "url") and count
+    }
 
 
 async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str, Text]:
@@ -142,6 +157,7 @@ async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str
                 line=comment.get("line"),
                 html=comment["body_html"],
                 url=comment["html_url"],
+                reactions=_reactions(comment),
             )
         )
 
@@ -149,7 +165,10 @@ async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str
     description = issue.json()
     if description.get("body_html"):
         found[opened_id(number)] = Text(
-            description["body_html"], description["html_url"], []
+            description["body_html"],
+            description["html_url"],
+            _reactions(description),
+            [],
         )
     for item in items:
         if item["event"] not in ("commented", "reviewed"):
@@ -159,7 +178,9 @@ async def texts(gh: GitHub[Any], owner: str, repo: str, number: int) -> dict[str
         # A comment is kept even when it renders to nothing, so that one missing
         # from the answer is one GitHub no longer has.
         if html or attached or item["event"] == "commented":
-            found[item["node_id"]] = Text(html, item["html_url"], attached)
+            found[item["node_id"]] = Text(
+                html, item["html_url"], _reactions(item), attached
+            )
     return found
 
 

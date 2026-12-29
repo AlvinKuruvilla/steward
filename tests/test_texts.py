@@ -31,7 +31,8 @@ ANSWERS: dict[str, Any] = {
     ISSUE: {"body_html": "<p>Scopes the endpoints.</p>", "html_url": PAGE},
     f"{ISSUE}/timeline": [
         {"event": "labeled", "id": 1},
-        _written("commented", 2, "<p>Looks good.</p>"),
+        _written("commented", 2, "<p>Looks good.</p>")
+        | {"reactions": {"url": PAGE, "total_count": 3, "+1": 2, "eyes": 1, "-1": 0}},
         _written("reviewed", 3, ""),
         _written("reviewed", 4, ""),
         _written("commented", 5, ""),
@@ -81,12 +82,15 @@ def test_text_is_keyed_by_the_event_it_belongs_to(
     assert set(texts) == {"pr:763:opened", "node-2", "node-3", "node-5"}
     assert texts["pr:763:opened"]["html"] == "<p>Scopes the endpoints.</p>"
     assert texts["node-2"]["url"] == f"{PAGE}#2"
+    assert texts["node-2"]["reactions"] == {"+1": 2, "eyes": 1}
+    assert texts["node-3"]["reactions"] == {}
     assert texts["node-3"]["notes"] == [
         {
             "path": "api/views.py",
             "line": None,
             "html": "<p>Filter by org.</p>",
             "url": f"{PAGE}#r9",
+            "reactions": {},
         }
     ]
 

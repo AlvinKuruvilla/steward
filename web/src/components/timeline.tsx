@@ -1,4 +1,5 @@
 import {
+  ChevronRight,
   CircleDot,
   Eye,
   GitCommitHorizontal,
@@ -14,9 +15,15 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
-import { since, type Episode, type Moment, type Text } from "@/api";
+import {
+  since,
+  type Episode,
+  type Moment,
+  type Reactions,
+  type Text,
+} from "@/api";
 import { Avatar } from "@/components/avatar";
 import { StateMark } from "@/components/state-mark";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +34,8 @@ interface Run {
   kind: string;
   moments: Moment[];
 }
+
+const COLLAPSED = "steward.timeline.collapsed";
 
 type Entry = { run: Run } | { episode: Episode };
 
@@ -79,45 +88,68 @@ export function Timeline({
   texts: Record<string, Text> | null | undefined;
   commitUrl: (oid: string) => string;
 }) {
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem(COLLAPSED) === "true",
+  );
+
   return (
-    <ol className="relative flex flex-col before:absolute before:inset-y-3 before:left-[11px] before:w-px before:bg-border">
-      {entries(events, episodes).map((entry, index) =>
-        "episode" in entry ? (
-          <li key={index} className="relative flex items-center gap-3 py-2">
-            <span className="z-10 flex w-6 shrink-0 justify-center bg-background py-1">
-              <span className="size-2 rounded-full bg-foreground" />
-            </span>
-            <StateMark
-              state={entry.episode.state}
-              blockedOn={entry.episode.blocked_on}
-              derivation={entry.episode.derivation}
+    <>
+      <div className="flex justify-end pb-1">
+        <button
+          type="button"
+          onClick={() => {
+            localStorage.setItem(COLLAPSED, String(!collapsed));
+            setCollapsed(!collapsed);
+          }}
+          className="rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          {collapsed ? "Expand comments" : "Collapse comments"}
+        </button>
+      </div>
+      <ol className="relative flex flex-col before:absolute before:inset-y-3 before:left-[11px] before:w-px before:bg-border">
+        {entries(events, episodes).map((entry, index) =>
+          "episode" in entry ? (
+            <li key={index} className="relative flex items-center gap-3 py-2">
+              <span className="z-10 flex w-6 shrink-0 justify-center bg-background py-1">
+                <span className="size-2 rounded-full bg-foreground" />
+              </span>
+              <StateMark
+                state={entry.episode.state}
+                blockedOn={entry.episode.blocked_on}
+                derivation={entry.episode.derivation}
+              />
+              <span className="h-px flex-1 bg-border" />
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                {entry.episode.end
+                  ? `for ${since(entry.episode.start, entry.episode.end)}`
+                  : `${since(entry.episode.start)} so far`}
+              </span>
+            </li>
+          ) : (
+            <Line
+              // `collapsed` is in the key so that changing it resets every line,
+              // including the ones opened or closed by hand.
+              key={`${entry.run.moments[0].id}:${collapsed}`}
+              run={entry.run}
+              collapsed={collapsed}
+              texts={texts}
+              commitUrl={commitUrl}
             />
-            <span className="h-px flex-1 bg-border" />
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-              {entry.episode.end
-                ? `for ${since(entry.episode.start, entry.episode.end)}`
-                : `${since(entry.episode.start)} so far`}
-            </span>
-          </li>
-        ) : (
-          <Line
-            key={entry.run.moments[0].id}
-            run={entry.run}
-            texts={texts}
-            commitUrl={commitUrl}
-          />
-        ),
-      )}
-    </ol>
+          ),
+        )}
+      </ol>
+    </>
   );
 }
 
 function Line({
   run,
+  collapsed,
   texts,
   commitUrl,
 }: {
   run: Run;
+  collapsed: boolean;
   texts: Record<string, Text> | null | undefined;
   commitUrl: (oid: string) => string;
 }) {
@@ -126,8 +158,36 @@ function Line({
     run.kind === "comment" || run.kind === "review" || run.kind === "opened";
   const spoken = hasText && !last.actor_is_bot;
   // A bot's comment is mostly a status notice, so it waits for a click.
-  const [open, setOpen] = useState(spoken);
+  const [open, setOpen] = useState(spoken && !collapsed);
   const Icon = icons[run.kind] ?? CircleDot;
+
+  // There is nothing to open when the texts could not be loaded, or for an
+  // empty review or description, which the backend leaves out. A comment missing
+  // from `texts` still opens, to say it was deleted.
+  const opens =
+    hasText &&
+    texts !== null &&
+    run.moments.some(
+      ({ id, kind }) => !texts || texts[id] || kind === "comment",
+    );
+  const text = texts?.[last.id];
+  const preview = useMemo(() => (text ? firstWords(text) : ""), [text]);
+
+  const heading = (
+    <>
+      {last.actor ? (
+        <>
+          <span className={spoken ? "font-medium" : ""}>{last.actor}</span>
+          {spoken && last.actor_is_maintainer ? (
+            <span className="ml-1.5 rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground">
+              maintainer
+            </span>
+          ) : null}{" "}
+        </>
+      ) : null}
+      {says(run, commitUrl)}
+    </>
+  );
 
   return (
     <li
@@ -145,28 +205,33 @@ function Line({
           spoken ? "text-sm text-foreground" : "text-[13px] text-muted-foreground"
         }`}
       >
-        {last.actor ? (
-          <>
-            <span className={spoken ? "font-medium" : ""}>{last.actor}</span>
-            {spoken && last.actor_is_maintainer ? (
-              <span className="ml-1.5 rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground">
-                maintainer
-              </span>
-            ) : null}{" "}
-          </>
-        ) : null}
-        {says(run, commitUrl)}
-        {hasText && !spoken ? (
+        {opens ? (
           <button
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((was) => !was)}
-            className="ml-2 text-xs underline decoration-border underline-offset-3 hover:text-foreground"
+            className="group/line flex w-full min-w-0 items-center gap-2 text-left"
           >
-            {open ? "hide" : "show"}
+            <span className="shrink-0">{heading}</span>
+            <ChevronRight
+              aria-hidden
+              className={`size-3 shrink-0 text-muted-foreground transition-transform group-hover/line:text-foreground ${
+                open ? "rotate-90" : ""
+              }`}
+            />
+            {open ? null : (
+              <>
+                <span className="truncate text-[13px] text-muted-foreground">
+                  {preview}
+                </span>
+                {text ? <Reacted reactions={text.reactions} /> : null}
+              </>
+            )}
           </button>
-        ) : null}
-        {hasText && open
+        ) : (
+          heading
+        )}
+        {opens && open
           ? run.moments.map((moment) => (
               <Body key={moment.id} moment={moment} texts={texts} />
             ))
@@ -181,6 +246,56 @@ function Line({
       </time>
     </li>
   );
+}
+
+/** GitHub's eight reactions, in the order GitHub shows them. */
+const emoji: [name: string, symbol: string][] = [
+  ["+1", "👍"],
+  ["-1", "👎"],
+  ["laugh", "😄"],
+  ["hooray", "🎉"],
+  ["confused", "😕"],
+  ["heart", "❤️"],
+  ["rocket", "🚀"],
+  ["eyes", "👀"],
+];
+
+function Reacted({
+  reactions,
+  className = "",
+}: {
+  reactions: Reactions;
+  className?: string;
+}) {
+  const left = emoji.filter(([name]) => reactions[name]);
+  if (left.length === 0) return null;
+  return (
+    <span className={`flex shrink-0 gap-1.5 ${className}`}>
+      {left.map(([name, symbol]) => (
+        <span
+          key={name}
+          className="rounded-full border border-border px-2 py-px text-xs text-muted-foreground"
+        >
+          {symbol}{" "}
+          <span className="font-mono tabular-nums">{reactions[name]}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The start of a text on one line, without the parts it quotes. */
+function firstWords({ html, notes }: Text): string {
+  // The added space keeps the last word of one block off the first word of the
+  // next. Scripts in a parsed document do not run.
+  const spaced = (html || (notes[0]?.html ?? "")).replace(
+    /<(?=\/(p|li|h[1-6]|div|pre|td|th)\b|br\b)/gi,
+    " <",
+  );
+  const { body } = new DOMParser().parseFromString(spaced, "text/html");
+  for (const quote of body.querySelectorAll("blockquote")) quote.remove();
+  // 200 characters is more than one line of the timeline can show.
+  return (body.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
 /** The text of a description, comment or review, with a review's notes. */
@@ -222,6 +337,7 @@ function Body({
       >
         <Written html={text.html} />
       </div>
+      <Reacted reactions={text.reactions} className="pt-2" />
       {long ? (
         <button
           type="button"
@@ -244,6 +360,7 @@ function Body({
             {note.line === null ? "" : `:${note.line}`}
           </a>
           <Written html={note.html} />
+          <Reacted reactions={note.reactions} className="pt-2" />
         </div>
       ))}
     </div>
