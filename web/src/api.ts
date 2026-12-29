@@ -63,18 +63,23 @@ export interface Episode {
   derivation: Derivation;
 }
 
+/** How many accounts left each reaction, by GitHub's name for it. */
+export type Reactions = Record<string, number>;
+
 /** A review comment on one line of the diff. */
 export interface Note {
   path: string;
   line: number | null;
   html: string;
   url: string;
+  reactions: Reactions;
 }
 
 /** What a person wrote in a description, a comment or a review. */
 export interface Text {
   html: string;
   url: string;
+  reactions: Reactions;
   notes: Note[];
 }
 
