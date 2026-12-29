@@ -114,6 +114,47 @@ def test_a_commented_review_creates_no_obligation() -> None:
     assert answer.blocked_on is BlockedOn.REVIEWER
 
 
+COPILOT = ActorRef("Copilot", ActorType.BOT)
+
+
+def test_a_review_requested_from_a_bot_asks_no_person() -> None:
+    events = [
+        _event(EventKind.OPENED, 0),
+        _event(EventKind.REVIEW_REQUESTED, 1, COPILOT),
+        _event(EventKind.REVIEW, 2, ReviewPayload(PullRequestReviewState.COMMENTED)),
+    ]
+    answer = current(events)
+    assert answer is not None
+    assert answer.state is WorkflowState.UNTRIAGED
+    assert answer.derivation is Derivation.UNKNOWN
+
+
+def test_a_draft_that_asked_only_a_bot_is_untriaged_once_ready() -> None:
+    events = [
+        _event(EventKind.OPENED, 0, OpenedPayload("a pull request", draft=True)),
+        _event(EventKind.REVIEW_REQUESTED, 1, COPILOT),
+        _event(EventKind.READY_FOR_REVIEW, 2),
+    ]
+    answer = current(events)
+    assert answer is not None
+    assert answer.state is WorkflowState.UNTRIAGED
+
+
+@pytest.mark.parametrize(
+    "asked", [ActorRef("ada", ActorType.USER), ActorRef("core", ActorType.TEAM)]
+)
+def test_a_person_or_team_asked_beside_a_bot_still_holds_it(asked: ActorRef) -> None:
+    events = [
+        _event(EventKind.OPENED, 0),
+        _event(EventKind.REVIEW_REQUESTED, 1, asked),
+        _event(EventKind.REVIEW_REQUESTED, 2, COPILOT),
+    ]
+    answer = current(events)
+    assert answer is not None
+    assert answer.state is WorkflowState.REVIEW_WAIT
+    assert answer.blocked_on is BlockedOn.REVIEWER
+
+
 def test_merging_beats_closing_on_a_tied_timestamp() -> None:
     # Merging also closes, and both events can share a timestamp.
     merged = _event(EventKind.MERGED, 5)

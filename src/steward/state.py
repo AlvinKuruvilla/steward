@@ -15,6 +15,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from steward.model import (
+    ActorRef,
     ActorType,
     Event,
     EventKind,
@@ -126,6 +127,12 @@ def fold(events: Iterable[Event]) -> list[Interval]:
                 )
 
         elif event.kind is EventKind.REVIEW_REQUESTED:
+            # A request to a bot asks no person. Counting it would leave the
+            # pull request waiting on a reviewer after the bot had commented,
+            # because a COMMENTED review ends no wait.
+            asked = event.payload
+            if isinstance(asked, ActorRef) and asked.type is ActorType.BOT:
+                continue
             requested = True
             if state is not WorkflowState.DRAFT:
                 switch(when, WorkflowState.REVIEW_WAIT, BlockedOn.REVIEWER)
