@@ -99,10 +99,18 @@ _UNTRIAGED = {
 _NO_RULES = Policy()
 
 
-def fold(events: Iterable[Event], policy: Policy = _NO_RULES) -> list[Interval]:
+def fold(
+    events: Iterable[Event],
+    policy: Policy = _NO_RULES,
+    maintainers: Collection[str] | None = None,
+) -> list[Interval]:
     """Every interval a pull request has been through, oldest first.
 
     The last interval has no end, whether it is still running or terminal.
+
+    An approval or a request for changes counts only from a maintainer or from
+    an account asked to review. With `maintainers` as `None` it counts from any
+    account.
     """
     ordered = sorted(
         events,
@@ -128,6 +136,10 @@ def fold(events: Iterable[Event], policy: Policy = _NO_RULES) -> list[Interval]:
     # and not the team. `unasked` is the standing to go back to if every request
     # is withdrawn while the pull request is still in REVIEW_WAIT.
     asked: set[str] = set()
+    # Everyone asked, less those whose request was withdrawn. Unlike `asked`,
+    # answering a request does not remove a login, so a second review after new
+    # commits still counts.
+    invited: set[str] = set()
     unasked = untriaged
 
     intervals: list[Interval] = []
@@ -153,6 +165,7 @@ def fold(events: Iterable[Event], policy: Policy = _NO_RULES) -> list[Interval]:
                 continue
             requested = True
             asked.add(reviewer.name)
+            invited.add(reviewer.name)
             if standing not in (_DRAFT, _REVIEW_WAIT):
                 unasked, standing = standing, _REVIEW_WAIT
 
@@ -161,6 +174,7 @@ def fold(events: Iterable[Event], policy: Policy = _NO_RULES) -> list[Interval]:
             if not isinstance(reviewer, ActorRef) or reviewer.name not in asked:
                 continue
             asked.remove(reviewer.name)
+            invited.discard(reviewer.name)
             if not asked:
                 requested = False
                 if standing is _REVIEW_WAIT:
@@ -171,6 +185,15 @@ def fold(events: Iterable[Event], policy: Policy = _NO_RULES) -> list[Interval]:
             # a request nor an approval, so neither does this.
             payload = event.payload
             if not isinstance(payload, ReviewPayload):
+                continue
+            # GitHub lets any account approve a public pull request. Counting
+            # an outsider's approval would drop the pull request from the
+            # maintainers' review queue unreviewed.
+            if (
+                maintainers is not None
+                and event.actor not in maintainers
+                and event.actor not in invited
+            ):
                 continue
             if payload.state is PullRequestReviewState.CHANGES_REQUESTED:
                 standing = _CHANGES_REQUESTED
@@ -213,9 +236,13 @@ def _interval(start: datetime, end: datetime | None, during: _Standing) -> Inter
     return Interval(start, end, during.state, during.blocked_on, during.derivation)
 
 
-def current(events: Iterable[Event], policy: Policy = _NO_RULES) -> Interval | None:
+def current(
+    events: Iterable[Event],
+    policy: Policy = _NO_RULES,
+    maintainers: Collection[str] | None = None,
+) -> Interval | None:
     """Where a pull request stands now."""
-    intervals = fold(events, policy)
+    intervals = fold(events, policy, maintainers)
     return intervals[-1] if intervals else None
 
 

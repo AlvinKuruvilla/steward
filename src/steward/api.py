@@ -213,7 +213,7 @@ def _standing(
     maintainers: frozenset[str] | None,
 ) -> Standing | None:
     """One row of the queue, from the log, the rules and the maintainer list."""
-    now = current(events, rules)
+    now = current(events, rules, maintainers)
     if now is None:
         return None
     about = summarise(events, rules)
@@ -430,7 +430,7 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
                 blocked_on=i.blocked_on,
                 derivation=i.derivation,
             )
-            for i in fold(events, rules)
+            for i in fold(events, rules, maintainers)
         ],
         events=[
             Moment(

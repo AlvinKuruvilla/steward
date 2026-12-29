@@ -433,6 +433,43 @@ def test_the_authors_activity_after_a_reply_is_dated(
     assert reply.author_active_at == first.occurred_at
 
 
+@pytest.mark.parametrize(
+    ("reviewer", "asked", "maintainers", "state"),
+    [
+        ("grace", False, {"grace"}, WorkflowState.APPROVED),
+        ("passerby", False, {"grace"}, WorkflowState.UNTRIAGED),
+        ("passerby", True, {"grace"}, WorkflowState.APPROVED),
+        ("passerby", False, None, WorkflowState.APPROVED),
+    ],
+)
+def test_an_approval_counts_from_a_maintainer_or_a_requested_reviewer(
+    reviewer: str,
+    asked: bool,
+    maintainers: set[str] | None,
+    state: WorkflowState,
+) -> None:
+    request = _event(EventKind.REVIEW_REQUESTED, 1, ActorRef(reviewer, ActorType.USER))
+    approval = _review(2, reviewer, ReviewPayload(PullRequestReviewState.APPROVED))
+    events = [OPENED_BY_ADA, *([request] if asked else []), approval]
+    answer = current(events, maintainers=maintainers)
+    assert answer is not None
+    assert answer.state is state
+
+
+def test_a_requested_reviewer_can_approve_again_after_new_commits() -> None:
+    approved = ReviewPayload(PullRequestReviewState.APPROVED)
+    events = [
+        OPENED_BY_ADA,
+        _event(EventKind.REVIEW_REQUESTED, 1, ActorRef("passerby", ActorType.USER)),
+        _review(2, "passerby", approved),
+        _event(EventKind.COMMIT, 3),
+        _review(4, "passerby", approved),
+    ]
+    answer = current(events, maintainers={"grace"})
+    assert answer is not None
+    assert answer.state is WorkflowState.APPROVED
+
+
 def test_a_new_reply_clears_the_authors_earlier_activity() -> None:
     events = [
         OPENED_BY_ADA,
