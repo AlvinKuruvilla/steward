@@ -13,10 +13,19 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
-from steward.holds import Condition, Hold, PullClosed, Tag, Tagged, Version
+from steward.holds import (
+    Condition,
+    Hold,
+    PullClosed,
+    Reaction,
+    Replied,
+    Tag,
+    Tagged,
+    Version,
+)
 from steward.model import (
     ActorType,
     Event,
@@ -171,9 +180,10 @@ def read_tags(conn: sqlite3.Connection, owner: str, name: str) -> list[Tag]:
 PLACE_HOLD = """
 INSERT OR REPLACE INTO holds (
     repo_id, subject_number,
-    until_package, until_major, until_minor, until_patch, until_pull
+    until_package, until_major, until_minor, until_patch, until_pull,
+    until_reply_from
 )
-SELECT id, ?, ?, ?, ?, ?, ? FROM repositories WHERE owner = ? AND name = ?
+SELECT id, ?, ?, ?, ?, ?, ?, ? FROM repositories WHERE owner = ? AND name = ?
 """
 
 
@@ -185,11 +195,13 @@ def place_hold(
     Raises `LookupError` for a repository that has not been synced.
     """
     columns: tuple[str | int | None, ...]
-    if isinstance(until, Tagged):
-        version = until.version
-        columns = (until.package, version.major, version.minor, version.patch, None)
-    else:
-        columns = (None, None, None, None, until.number)
+    match until:
+        case Tagged(package, Version(major, minor, patch)):
+            columns = (package, major, minor, patch, None, None)
+        case PullClosed(other):
+            columns = (None, None, None, None, other, None)
+        case Replied(login):
+            columns = (None, None, None, None, None, login)
     with conn:
         placed = conn.execute(PLACE_HOLD, (number, *columns, owner, name)).rowcount
     if not placed:
@@ -209,20 +221,65 @@ def clear_hold(conn: sqlite3.Connection, owner: str, name: str, number: int) -> 
 def read_holds(conn: sqlite3.Connection, owner: str, name: str) -> dict[int, Hold]:
     """Every hold in the repository by pull request number, lifted ones included."""
     holds: dict[int, Hold] = {}
-    for number, package, major, minor, patch, pull, placed_at in conn.execute(
+    for number, package, major, minor, patch, pull, login, placed_at in conn.execute(
         "SELECT h.subject_number, h.until_package, h.until_major, h.until_minor, "
-        "h.until_patch, h.until_pull, h.placed_at FROM holds h "
+        "h.until_patch, h.until_pull, h.until_reply_from, h.placed_at FROM holds h "
         "JOIN repositories r ON r.id = h.repo_id "
         "WHERE r.owner = ? AND r.name = ?",
         (owner, name),
     ):
-        until: Condition = (
-            PullClosed(pull)
-            if pull is not None
-            else Tagged(package, Version(major, minor, patch))
-        )
+        until: Condition
+        if pull is not None:
+            until = PullClosed(pull)
+        elif login is not None:
+            until = Replied(login)
+        else:
+            until = Tagged(package, Version(major, minor, patch))
         holds[number] = Hold(until, _moment(placed_at))
     return holds
+
+
+def replace_reactions(
+    conn: sqlite3.Connection, repo_id: int, by_pull: Mapping[int, Iterable[Reaction]]
+) -> None:
+    """Replace the repository's reactions with `by_pull`, keyed by number."""
+    rows = [
+        (
+            reaction.node_id,
+            repo_id,
+            number,
+            reaction.login,
+            reaction.content,
+            _timestamp(reaction.at),
+        )
+        for number, reactions in by_pull.items()
+        for reaction in reactions
+    ]
+    with conn:
+        conn.execute("DELETE FROM reactions WHERE repo_id = ?", (repo_id,))
+        conn.executemany(
+            "INSERT INTO reactions "
+            "(node_id, repo_id, subject_number, login, content, reacted_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+
+
+def read_reactions(
+    conn: sqlite3.Connection, owner: str, name: str
+) -> dict[int, list[Reaction]]:
+    """Every stored reaction in the repository, by pull request number."""
+    by_pull: dict[int, list[Reaction]] = {}
+    for number, node_id, login, content, reacted_at in conn.execute(
+        "SELECT x.subject_number, x.node_id, x.login, x.content, x.reacted_at "
+        "FROM reactions x JOIN repositories r ON r.id = x.repo_id "
+        "WHERE r.owner = ? AND r.name = ?",
+        (owner, name),
+    ):
+        by_pull.setdefault(number, []).append(
+            Reaction(node_id, login, content, _moment(reacted_at))
+        )
+    return by_pull
 
 
 SELECT_EVENTS = """

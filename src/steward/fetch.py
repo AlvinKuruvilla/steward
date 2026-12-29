@@ -11,10 +11,10 @@ from typing import Any
 from githubkit import GitHub
 from githubkit_schemas.latest.models import Collaborator, PullRequestSimple
 
-from steward.github_api import Client
+from steward.github_api import Client, Reacted
 from steward.github_api import TagsRepositoryRefsNodesTargetCommit as OnCommit
 from steward.github_api import TagsRepositoryRefsNodesTargetTag as OnAnnotatedTag
-from steward.holds import Tag
+from steward.holds import Reaction, Tag
 from steward.model import Event, SubjectType
 from steward.normalize import cross_reference_id, events_for_pull_request, opened_id
 
@@ -116,6 +116,38 @@ async def tags(gh: GitHub[Any], owner: str, repo: str) -> list[Tag]:
         if not refs.page_info.has_next_page:
             return found
         cursor = refs.page_info.end_cursor
+
+
+async def reactions(
+    gh: GitHub[Any], owner: str, repo: str, number: int
+) -> list[Reaction]:
+    """The newest reactions on a pull request's description, comments and reviews.
+
+    `queries/reactions.graphql` sets how many of each are read. A reaction whose
+    account was deleted is left out.
+    """
+    repository = (await Client(gh).reactions(owner, repo, number)).repository
+    pull = repository.pull_request if repository else None
+    if pull is None:
+        raise ValueError(f"GitHub sent no pull request {owner}/{repo}#{number}")
+
+    groups: list[Reacted] = [pull.reactions]
+    for comment in pull.comments.nodes or []:
+        if comment is not None:
+            groups.append(comment.reactions)
+    for review in (pull.reviews.nodes if pull.reviews else None) or []:
+        if review is None:
+            continue
+        groups.append(review.reactions)
+        for note in review.comments.nodes or []:
+            if note is not None:
+                groups.append(note.reactions)
+    return [
+        Reaction(node.id, node.user.login, node.content.value, node.created_at)
+        for group in groups
+        for node in group.nodes or []
+        if node is not None and node.user is not None
+    ]
 
 
 @dataclass(frozen=True, slots=True)

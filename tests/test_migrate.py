@@ -48,6 +48,7 @@ def test_apply_creates_the_schema(conn: sqlite3.Connection) -> None:
         "events",
         "holds",
         "maintainers",
+        "reactions",
         "repositories",
         "schema_migrations",
         "tags",
