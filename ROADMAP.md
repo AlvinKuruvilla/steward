@@ -165,6 +165,9 @@ All in the app; every rendered claim links to the event behind it.
   active since, nothing since, never answered), unless the token cannot list
   the repository's maintainers. A comment, including a review that only
   comments, does not end the wait for a review.
+- Holds — a maintainer sets a pull request aside until a version is tagged,
+  another pull request closes, or a named person replies. It leaves the other
+  inbox groups until a sync finds that has happened.
 - PR detail — state, the timeline that produced it, and the evidence for the
   current state.
 - Derivation — one line per event, each pointing at the GitHub object it came

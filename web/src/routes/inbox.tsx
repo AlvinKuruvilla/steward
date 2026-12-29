@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, ExternalLink, MessageSquare } from "lucide-react";
+import { ChevronRight, ExternalLink, MessageSquare, X } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router";
 
@@ -15,6 +15,7 @@ import { Avatar } from "@/components/avatar";
 import { Label } from "@/components/label";
 import { StateMark } from "@/components/state-mark";
 import { useKeys } from "@/keys";
+import { liftedBy, onHold, useHold, waitingFor } from "@/lib/holds";
 import { useLabels } from "@/lib/labels";
 import {
   Empty,
@@ -36,6 +37,10 @@ function needsReview(s: Standing): boolean {
  * A comment moves the row to another group and never off the list, so one
  * answered with "will look" and then forgotten stays in view.
  *
+ * A pull request on hold is in "On hold" and in no other group. That group is
+ * collapsed, but its count stays in view because a hold on a version that is
+ * never tagged does not lift.
+ *
  * Bots are their own group and collapsed by default. Eleven dependabot bumps
  * that differ only in a package name tell a maintainer one thing, not eleven,
  * and they were burying the three rows that needed a person.
@@ -46,6 +51,7 @@ const groups: {
   holds: (standing: Standing) => boolean;
   /** When the wait shown on the row began. Defaults to `standing.since`. */
   waitingSince?: (standing: Standing) => string;
+  collapsed?: boolean;
 }[] = [
   {
     title: "Waiting on you again",
@@ -90,9 +96,17 @@ const groups: {
     holds: (s) => !s.author_is_bot && s.blocked_on === "NOBODY",
   },
   {
+    title: "On hold",
+    note: "set aside until a version, a pull request or a reply",
+    holds: onHold,
+    waitingSince: (s) => s.hold?.placed_at ?? s.since,
+    collapsed: true,
+  },
+  {
     title: "Bots",
     note: "opened by a machine, waiting on a policy rather than a person",
     holds: (s) => s.author_is_bot,
+    collapsed: true,
   },
 ];
 
@@ -118,18 +132,24 @@ export function Component() {
         return {
           ...group,
           rows: (data ?? [])
-            .filter(group.holds)
+            .filter(
+              (row) =>
+                group.holds(row) && (group.holds === onHold || !onHold(row)),
+            )
             .sort((a, b) => began(a) - began(b)),
         };
       }),
     [data],
   );
 
-  // Everything the keys can land on, in the order the eye reads them. Bots are
-  // collapsed by default and excluded: a cursor that walks into a hidden group
+  // Everything the keys can land on, in the order the eye reads them. Groups
+  // that start collapsed are excluded: a cursor that walks into a hidden group
   // looks broken.
   const walkable = useMemo(
-    () => filled.slice(0, -1).flatMap((group) => group.rows),
+    () =>
+      filled
+        .filter((group) => !group.collapsed)
+        .flatMap((group) => group.rows),
     [filled],
   );
 
@@ -183,7 +203,8 @@ export function Component() {
 
   const needing = data.filter(
     (row) =>
-      needsReview(row) || (!row.author_is_bot && row.blocked_on === "MERGER"),
+      !onHold(row) &&
+      (needsReview(row) || (!row.author_is_bot && row.blocked_on === "MERGER")),
   ).length;
 
   return (
@@ -216,7 +237,7 @@ export function Component() {
               rows={group.rows}
               waitingSince={group.waitingSince}
               repository={repository}
-              collapsed={group.title === "Bots"}
+              collapsed={group.collapsed ?? false}
               cursorOn={at?.number}
             />
           );
@@ -326,12 +347,15 @@ function Row({
           <span className="truncate">
             {standing.author ?? "author since deleted"}
           </span>
+          {standing.hold ? (
+            <HoldNote repository={repository} standing={standing} />
+          ) : null}
           {standing.reply ? (
             <span className="truncate text-foreground">
               · {standing.reply.by} replied {since(standing.reply.at)} ago
             </span>
           ) : null}
-          {standing.last_kind ? (
+          {standing.last_kind && !standing.hold ? (
             <span className="hidden truncate md:inline">
               · last:{" "}
               <span className="font-mono">
@@ -389,6 +413,47 @@ function Row({
         <span className="sr-only">Open #{standing.number} on GitHub</span>
       </button>
     </Link>
+  );
+}
+
+/** What a held row waits for, or what lifted its hold and a way to dismiss that. */
+function HoldNote({
+  repository,
+  standing,
+}: {
+  repository: Repository;
+  standing: Standing;
+}) {
+  const { clear } = useHold(repository.owner, repository.name, standing.number);
+  if (!standing.hold) return null;
+  const lifted = liftedBy(standing.hold);
+  if (!lifted) {
+    return (
+      <span className="shrink-0 text-foreground">
+        · {waitingFor(standing.hold.until)}
+      </span>
+    );
+  }
+  return (
+    <span className="flex shrink-0 items-center gap-0.5 text-foreground">
+      · {lifted}
+      <button
+        type="button"
+        disabled={clear.isPending}
+        onClick={(event) => {
+          // The button is inside the row's link, which a click would follow.
+          event.preventDefault();
+          clear.mutate();
+        }}
+        title={clear.error?.message ?? "Dismiss"}
+        className={`rounded p-0.5 hover:bg-muted ${
+          clear.error ? "text-destructive" : "text-muted-foreground"
+        }`}
+      >
+        <X className="size-3" aria-hidden />
+        <span className="sr-only">Dismiss the note on #{standing.number}</span>
+      </button>
+    </span>
   );
 }
 
