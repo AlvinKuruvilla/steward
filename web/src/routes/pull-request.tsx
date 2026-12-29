@@ -1,35 +1,41 @@
 import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import type { ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
 import {
   get,
   githubUrl,
   since,
-  type Derivation,
+  type BlockedOn,
+  type Episode,
   type PullRequest,
-  type WorkflowState,
+  type Standing,
 } from "@/api";
+import { Avatar } from "@/components/avatar";
+import { Label } from "@/components/label";
 import { StateMark } from "@/components/state-mark";
+import { Timeline } from "@/components/timeline";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { useLabels } from "@/lib/labels";
 
 /**
- * Why a pull request is where it is.
- *
- * Two columns: what Steward concluded, and what it concluded it from. The
- * episodes are the argument; the events are the evidence, and every episode
- * boundary is an event sitting at the same timestamp further down.
+ * The page for one pull request: who it waits on now, then the timeline that
+ * led there.
  */
 export function Component() {
-  const { owner, name, number } = useParams();
+  const { owner, name, number } = useParams() as {
+    owner: string;
+    name: string;
+    number: string;
+  };
   const { data, error, isPending } = useQuery({
     queryKey: ["pull", owner, name, number],
     queryFn: () =>
-      get<PullRequest>(
-        `/api/repositories/${owner}/${name}/pulls/${number}`,
-      ),
+      get<PullRequest>(`/api/repositories/${owner}/${name}/pulls/${number}`),
   });
+  const colours = useLabels(owner, name);
 
   if (error) {
     return <p className="text-sm text-destructive">{error.message}</p>;
@@ -38,119 +44,204 @@ export function Component() {
     return <Skeleton className="h-64 w-full" />;
   }
 
+  const { standing, episodes, events } = data;
+  const opened = events.find((event) => event.kind === "opened");
+
   return (
-    <div className="flex flex-col gap-8">
-      <header className="flex items-baseline gap-4">
+    <article>
+      <div className="flex items-center justify-between pb-4">
         <Button
           size="xs"
+          nativeButton={false}
           variant="ghost"
           className="-ml-2 text-muted-foreground"
           render={<Link to={`/${owner}/${name}`} />}
         >
-          ← inbox
+          <ArrowLeft aria-hidden />
+          Inbox
         </Button>
-        <h2 className="font-mono text-[15px] tabular-nums text-foreground">
-          #{data.standing.number}
-        </h2>
-        <StateMark
-          state={data.standing.state}
-          blockedOn={data.standing.blocked_on}
-          derivation={data.standing.derivation}
-        />
-        <span className="truncate text-[13px] text-muted-foreground">
-          {data.standing.title}
-        </span>
-        <a
-          href={githubUrl(owner!, name!, data.standing.number)}
-          target="_blank"
-          rel="noreferrer"
-          className="ml-auto shrink-0 text-xs text-muted-foreground hover:text-foreground"
+        <Button
+          size="xs"
+          nativeButton={false}
+          variant="outline"
+          render={
+            <a
+              href={githubUrl(owner, name, standing.number)}
+              target="_blank"
+              rel="noreferrer"
+            />
+          }
         >
-          open on GitHub ↗
-        </a>
+          Open on GitHub
+          <ExternalLink aria-hidden />
+        </Button>
+      </div>
+
+      <header className="pb-6">
+        <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-balance text-foreground">
+          {standing.title ?? `Pull request #${standing.number}`}
+        </h2>
+        <p className="flex items-center gap-2 pt-2.5 text-[13px] text-muted-foreground">
+          <Avatar login={standing.author} size={18} />
+          <span className="text-foreground">
+            {standing.author ?? "author since deleted"}
+          </span>
+          <span className="font-mono tabular-nums">#{standing.number}</span>
+          {opened ? <span>opened {since(opened.occurred_at)} ago</span> : null}
+        </p>
       </header>
 
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <section>
-          <h3 className="pb-1.5 text-[13px] font-medium text-foreground">
-            How it got here
-          </h3>
-          <Table>
-            <TableBody>
-              {data.episodes.map((episode, index) => (
-                <TableRow key={`${episode.start}-${index}`}>
-                  <TableCell>
-                    <StateMark
-                      state={episode.state}
-                      blockedOn={episode.blocked_on}
-                      derivation={episode.derivation}
-                    />
-                  </TableCell>
-                  <TableCell className="w-24 text-right font-mono text-[11px] tabular-nums whitespace-nowrap text-muted-foreground">
-                    {since(episode.start, episode.end)}{episode.end ? "" : " so far"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <p className="pt-3 text-xs leading-relaxed text-muted-foreground">
-            {sentence(data.standing.state, data.standing.derivation)}
-          </p>
+      <Verdict standing={standing} />
+
+      <div className="grid gap-x-12 gap-y-8 pt-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
+        <section aria-label="Timeline">
+          <Timeline
+            events={events}
+            episodes={episodes}
+            commitUrl={(oid) =>
+              `https://github.com/${owner}/${name}/commit/${oid}`
+            }
+          />
         </section>
 
-        <section>
-          <h3 className="pb-1.5 text-[13px] font-medium text-foreground">
-            What it was read from
-          </h3>
-          <Table>
-            <TableBody>
-              {data.events.map((moment, index) => (
-                <TableRow key={`${moment.occurred_at}-${index}`}>
-                  <TableCell className="w-32 align-top font-mono text-[11px] tabular-nums text-muted-foreground">
-                    <time dateTime={moment.occurred_at}>
-                      {stamp(moment.occurred_at)}
-                    </time>
-                  </TableCell>
-                  <TableCell className="w-36 align-top font-mono text-xs text-foreground">
-                    {moment.kind}
-                  </TableCell>
-                  <TableCell className="max-w-0">
-                    <span className="block truncate text-xs text-foreground">
-                      {moment.actor ?? "—"}
-                    </span>
-                    {Object.entries(moment.payload).length > 0 ? (
-                      <span className="block pt-0.5 font-mono text-[11px] break-all text-muted-foreground">
-                        {Object.entries(moment.payload)
-                          .map(([key, value]) => `${key}=${String(value)}`)
-                          .join("  ")}
-                      </span>
-                    ) : null}
-                  </TableCell>
-                </TableRow>
+        <aside className="flex flex-col gap-6 text-[13px]">
+          <Fact title="Time spent waiting on">
+            <dl className="flex flex-col gap-1.5">
+              {waits(episodes).map(([holder, spent]) => (
+                <div key={holder} className="flex justify-between">
+                  <dt className="text-foreground">{holders[holder]}</dt>
+                  <dd className="font-mono text-xs tabular-nums text-muted-foreground">
+                    {spent}
+                  </dd>
+                </div>
               ))}
-            </TableBody>
-          </Table>
-        </section>
+            </dl>
+          </Fact>
+          {standing.labels.length > 0 ? (
+            <Fact title="Labels">
+              <div className="flex flex-wrap gap-1.5">
+                {standing.labels.map((label) => (
+                  <Label key={label} name={label} hex={colours?.[label]} />
+                ))}
+              </div>
+            </Fact>
+          ) : null}
+        </aside>
       </div>
-    </div>
+    </article>
   );
 }
 
-function stamp(when: string): string {
-  return new Date(when).toLocaleString(undefined, {
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const holders: Record<BlockedOn, string> = {
+  AUTHOR: "The author",
+  REVIEWER: "A reviewer",
+  MERGER: "A merge",
+  NOBODY: "Nobody",
+  UNKNOWN: "Unknown",
+};
+
+/** Shows who a pull request waits on, for how long, and why. */
+function Verdict({ standing }: { standing: Standing }) {
+  const finished = standing.state === "MERGED" || standing.state === "CLOSED";
+  const why = [replies(standing), because(standing)].filter(Boolean).join(" ");
+  return (
+    <section
+      aria-label="Current state"
+      className="rounded-lg border border-border bg-sidebar px-5 py-4"
+    >
+      <div className="flex items-baseline justify-between gap-6">
+        <p className="text-base font-medium text-foreground">
+          {headline(standing)}
+          <span className="font-normal text-muted-foreground">
+            {" "}
+            {finished
+              ? `${since(standing.since)} ago`
+              : `for ${since(standing.since)}`}
+          </span>
+        </p>
+        <StateMark
+          state={standing.state}
+          blockedOn={standing.blocked_on}
+          derivation={standing.derivation}
+        />
+      </div>
+      {why ? (
+        <p className="pt-1.5 text-[13px] leading-relaxed text-pretty text-muted-foreground">
+          {why}
+        </p>
+      ) : null}
+    </section>
+  );
 }
 
-function sentence(state: WorkflowState, derivation: Derivation): string {
-  if (derivation === "UNKNOWN") {
-    return "No review was ever requested and no rule in steward.toml says who should hold this, so Steward does not guess.";
+function headline(standing: Standing): string {
+  switch (standing.state) {
+    case "MERGED":
+      return "Merged";
+    case "CLOSED":
+      return "Closed without merging";
+    case "DRAFT":
+      return "Draft, with the author";
+    case "CHANGES_REQUESTED":
+      return "Waiting on the author to make changes";
+    case "RE_REVIEW_WAIT":
+      return "Waiting on another review";
+    case "APPROVED":
+      return "Approved and waiting to be merged";
+    case "REVIEW_WAIT":
+      return "Waiting on a review";
+    case "UNTRIAGED":
+      return standing.blocked_on === "REVIEWER"
+        ? "Waiting on a review"
+        : standing.blocked_on === "NOBODY"
+          ? "Open, and nobody holds it"
+          : "Open, with no reviewer";
   }
-  if (derivation === "POLICY") {
-    return "A rule in steward.toml supplied what the events alone could not.";
+}
+
+function replies({ state, maintainers_known, reply, author }: Standing): string {
+  if (!maintainers_known || state === "MERGED" || state === "CLOSED") return "";
+  if (!reply) return "No maintainer has replied yet.";
+  const replied = `${reply.by} replied ${since(reply.at)} ago`;
+  return reply.author_active_at
+    ? `${replied}, and ${author ?? "the author"} was active after that, ${since(reply.author_active_at)} ago.`
+    : `${replied}. Nothing from ${author ?? "the author"} since.`;
+}
+
+function because({ derivation }: Standing): string {
+  switch (derivation) {
+    case "UNKNOWN":
+      return "Nobody was asked to review it, and no rule in steward.toml covers it.";
+    case "POLICY":
+      return "Nobody was asked to review it, so your rule in steward.toml decides who holds it.";
+    case "EVENT":
+      return "";
   }
-  return `Every step above came from a GitHub event, ending in ${state}.`;
+}
+
+/** How long each holder has held the pull request, longest first. */
+function waits(episodes: Episode[]): [BlockedOn, string][] {
+  const spent = new Map<BlockedOn, number>();
+  for (const { start, end, state, blocked_on } of episodes) {
+    // A finished pull request waits on nobody, however long ago it finished.
+    if (state === "MERGED" || state === "CLOSED") continue;
+    const until = end ? new Date(end).getTime() : Date.now();
+    const held = until - new Date(start).getTime();
+    spent.set(blocked_on, (spent.get(blocked_on) ?? 0) + held);
+  }
+  const epoch = new Date(0).toISOString();
+  return [...spent]
+    .sort(([, a], [, b]) => b - a)
+    .map(([holder, ms]) => [holder, since(epoch, new Date(ms).toISOString())]);
+}
+
+function Fact({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="pb-2 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
 }

@@ -161,6 +161,24 @@ def test_a_row_names_the_last_maintainer_to_reply(
         assert row["reply"]["by"] != row["author"]
 
 
+def test_an_event_marks_bots_and_maintainers(
+    client: TestClient, db: sqlite3.Connection
+) -> None:
+    repo = repository_id(db, "precogly", "precogly", "R_kgDOabc")
+    replace_maintainers(db, repo, {"AlvinKuruvilla"})
+    pulls = "/api/repositories/precogly/precogly/pulls"
+    events = [
+        event
+        for row in client.get(f"{pulls}?open_only=false").json()
+        for event in client.get(f"{pulls}/{row['number']}").json()["events"]
+    ]
+    maintainers = {e["actor"] for e in events if e["actor_is_maintainer"]}
+    bots = {e["actor"] for e in events if e["actor_is_bot"]}
+    assert maintainers == {"AlvinKuruvilla"}
+    assert "cla-assistant[bot]" in bots
+    assert not bots & maintainers
+
+
 def test_a_broken_rule_file_is_reported(client: TestClient, tmp_path: Path) -> None:
     (tmp_path / "steward.toml").write_text('["precogly/precogly".reviews]')
     answer = client.get("/api/repositories/precogly/precogly/pulls")
