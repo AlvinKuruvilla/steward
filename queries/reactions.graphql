@@ -1,0 +1,44 @@
+fragment Reacted on ReactionConnection {
+  nodes {
+    id
+    content
+    createdAt
+    user {
+      login
+    }
+  }
+}
+
+# The newest of each, because only a reaction newer than the hold can lift it.
+# GitHub rejects a query that could return more than 500,000 nodes, and these
+# limits multiply.
+query Reactions($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reactions(last: 20) {
+        ...Reacted
+      }
+      comments(last: 100) {
+        nodes {
+          reactions(last: 20) {
+            ...Reacted
+          }
+        }
+      }
+      reviews(last: 50) {
+        nodes {
+          reactions(last: 20) {
+            ...Reacted
+          }
+          comments(last: 20) {
+            nodes {
+              reactions(last: 20) {
+                ...Reacted
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

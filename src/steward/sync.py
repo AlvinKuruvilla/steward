@@ -16,6 +16,7 @@ from githubkit import GitHub
 from githubkit.throttling import LocalThrottler
 
 from steward import fetch, store
+from steward.holds import Replied
 from steward.migrate import connect
 
 
@@ -81,6 +82,20 @@ async def run(owner: str, name: str, *, token: str, database: Path) -> Progress:
                     else None,
                 )
                 store.replace_tags(conn, repo_id, await fetch.tags(gh, owner, name))
+                # `with conn` ends the read before the requests below. A hold
+                # placed in the app while a read was still open would make the
+                # write after it fail with "database is locked".
+                with conn:
+                    holds = store.read_holds(conn, owner, name)
+                store.replace_reactions(
+                    conn,
+                    repo_id,
+                    {
+                        number: await fetch.reactions(gh, owner, name, number)
+                        for number, hold in holds.items()
+                        if isinstance(hold.until, Replied)
+                    },
+                )
                 store.record_sync(conn, repo_id)
     # Recorded on the progress rather than raised: the caller is a background
     # task, and a traceback nobody sees is worse than a message in the UI.
