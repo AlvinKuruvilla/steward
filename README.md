@@ -79,6 +79,9 @@ need no network and no token. Each one gets its own database file, so
   model is allowed to be.
 - [`docs/design/0002-visual-language.md`](docs/design/0002-visual-language.md) —
   the interface, with token values.
+- [`docs/design/0003-facts-and-deltas.md`](docs/design/0003-facts-and-deltas.md) —
+  facts rather than verdicts, the proposed delta view, and a parked code review
+  design.
 
 ## License
 
