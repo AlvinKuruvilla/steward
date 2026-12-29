@@ -46,11 +46,6 @@ const groups: {
   waitingSince?: (standing: Standing) => string;
 }[] = [
   {
-    title: "Never answered",
-    note: "no maintainer has commented or reviewed",
-    holds: (s) => needsReview(s) && s.maintainers_known && !s.reply,
-  },
-  {
     title: "Waiting on you again",
     note: "the author has been active since the last maintainer reply",
     holds: (s) => needsReview(s) && Boolean(s.reply?.author_active_at),
@@ -61,6 +56,11 @@ const groups: {
     note: "a maintainer replied, and the review is still owed",
     holds: (s) => needsReview(s) && s.reply?.author_active_at === null,
     waitingSince: (s) => s.reply?.at ?? s.since,
+  },
+  {
+    title: "Never answered",
+    note: "no maintainer has commented or reviewed",
+    holds: (s) => needsReview(s) && s.maintainers_known && !s.reply,
   },
   {
     title: "Needs a review",

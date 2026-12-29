@@ -161,8 +161,8 @@ All in the app; every rendered claim links to the event behind it.
 
 - Repo switcher, and sync with progress and cancel.
 - Inbox — open pull requests grouped by who holds them, longest wait first.
-  The ones waiting on a review are split by the last maintainer reply (never
-  answered, author active since, nothing since), unless the token cannot list
+  The ones waiting on a review are split by the last maintainer reply (author
+  active since, nothing since, never answered), unless the token cannot list
   the repository's maintainers. A comment, including a review that only
   comments, does not end the wait for a review.
 - PR detail — state, the timeline that produced it, and the evidence for the
