@@ -38,9 +38,10 @@ from steward.state import (
     WorkflowState,
     current,
     fold,
+    last_reply,
     summarise,
 )
-from steward.store import read_events, repositories
+from steward.store import read_events, read_maintainers, repositories
 
 
 @asynccontextmanager
@@ -117,6 +118,14 @@ class AddRepository(BaseModel):
     name: str
 
 
+class LastReply(BaseModel):
+    """A maintainer's latest comment or review."""
+
+    by: str
+    at: datetime
+    author_active_at: datetime | None
+
+
 class Standing(BaseModel):
     """Where a pull request is, what put it there, and what it is about."""
 
@@ -133,6 +142,10 @@ class Standing(BaseModel):
     last_kind: str | None
     last_actor: str | None
     last_at: datetime | None
+    # Without a maintainer list a missing `reply` says nothing about whether a
+    # maintainer has replied.
+    maintainers_known: bool
+    reply: LastReply | None
 
 
 class Moment(BaseModel):
@@ -194,13 +207,17 @@ def _rules(owner: str, name: str) -> policy.Policy:
 
 
 def _standing(
-    number: int, events: list[Event], rules: policy.Policy
+    number: int,
+    events: list[Event],
+    rules: policy.Policy,
+    maintainers: frozenset[str] | None,
 ) -> Standing | None:
-    """One row of the queue, folded from the log and the repository's rules."""
+    """One row of the queue, from the log, the rules and the maintainer list."""
     now = current(events, rules)
     if now is None:
         return None
     about = summarise(events, rules)
+    reply = last_reply(events, maintainers or frozenset())
     return Standing(
         number=number,
         title=about.title,
@@ -215,6 +232,12 @@ def _standing(
         last_kind=about.last_kind.value if about.last_kind else None,
         last_actor=about.last_actor,
         last_at=about.last_at,
+        maintainers_known=maintainers is not None,
+        reply=LastReply(
+            by=reply.by, at=reply.at, author_active_at=reply.author_active_at
+        )
+        if reply
+        else None,
     )
 
 
@@ -363,13 +386,14 @@ def get_pulls(owner: str, name: str, open_only: bool = True) -> list[Standing]:
     """Every pull request's standing, most recently moved first."""
     with _connect() as conn:
         grouped = read_events(conn, owner, name)
+        maintainers = read_maintainers(conn, owner, name)
     if not grouped:
         raise HTTPException(404, f"{owner}/{name} has no events; sync it first")
 
     rules = _rules(owner, name)
     standings = []
     for number, events in grouped.items():
-        standing = _standing(number, events, rules)
+        standing = _standing(number, events, rules, maintainers)
         if standing is None:
             continue
         if open_only and standing.state in (
@@ -388,12 +412,13 @@ def get_pull(owner: str, name: str, number: int) -> PullRequest:
     """One pull request: its standing, every episode, and every event."""
     with _connect() as conn:
         grouped = read_events(conn, owner, name, number=number)
+        maintainers = read_maintainers(conn, owner, name)
     events = grouped.get(number)
     if not events:
         raise HTTPException(404, f"no events for {owner}/{name}#{number}")
 
     rules = _rules(owner, name)
-    standing = _standing(number, events, rules)
+    standing = _standing(number, events, rules, maintainers)
     assert standing is not None, "events exist, so an interval does"
     return PullRequest(
         standing=standing,

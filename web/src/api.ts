@@ -21,6 +21,13 @@ export type BlockedOn =
 
 export type Derivation = "EVENT" | "POLICY" | "UNKNOWN";
 
+/** A maintainer's latest comment or review. */
+export interface LastReply {
+  by: string;
+  at: string;
+  author_active_at: string | null;
+}
+
 export interface Standing {
   number: number;
   title: string | null;
@@ -35,6 +42,8 @@ export interface Standing {
   last_kind: string | null;
   last_actor: string | null;
   last_at: string | null;
+  maintainers_known: boolean;
+  reply: LastReply | null;
 }
 
 export interface Repository {

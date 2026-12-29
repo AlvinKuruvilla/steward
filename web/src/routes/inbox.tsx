@@ -22,8 +22,17 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 
+/** An open pull request from a person that is waiting on a review. */
+function needsReview(s: Standing): boolean {
+  return !s.author_is_bot && s.blocked_on === "REVIEWER";
+}
+
 /**
  * The queue, cut by who holds each pull request.
+ *
+ * A pull request waiting on a review is cut again by the last maintainer reply.
+ * A comment moves the row to another group and never off the list, so one
+ * answered with "will look" and then forgotten stays in view.
  *
  * Bots are their own group and collapsed by default. Eleven dependabot bumps
  * that differ only in a package name tell a maintainer one thing, not eleven,
@@ -33,12 +42,35 @@ const groups: {
   title: string;
   note: string;
   holds: (standing: Standing) => boolean;
+  /** When the wait shown on the row began. Defaults to `standing.since`. */
+  waitingSince?: (standing: Standing) => string;
 }[] = [
   {
-    title: "Needs you",
-    note: "waiting on a review or a merge",
-    holds: (s) =>
-      !s.author_is_bot && (s.blocked_on === "REVIEWER" || s.blocked_on === "MERGER"),
+    title: "Never answered",
+    note: "no maintainer has commented or reviewed",
+    holds: (s) => needsReview(s) && s.maintainers_known && !s.reply,
+  },
+  {
+    title: "Waiting on you again",
+    note: "the author has been active since the last maintainer reply",
+    holds: (s) => needsReview(s) && Boolean(s.reply?.author_active_at),
+    waitingSince: (s) => s.reply?.author_active_at ?? s.since,
+  },
+  {
+    title: "Replied, nothing since",
+    note: "a maintainer replied, and the review is still owed",
+    holds: (s) => needsReview(s) && s.reply?.author_active_at === null,
+    waitingSince: (s) => s.reply?.at ?? s.since,
+  },
+  {
+    title: "Needs a review",
+    note: "your token cannot list this repository's maintainers, so replies are not tracked",
+    holds: (s) => needsReview(s) && !s.maintainers_known,
+  },
+  {
+    title: "Ready to merge",
+    note: "approved and not merged",
+    holds: (s) => !s.author_is_bot && s.blocked_on === "MERGER",
   },
   {
     title: "With the author",
@@ -46,7 +78,7 @@ const groups: {
     holds: (s) => !s.author_is_bot && s.blocked_on === "AUTHOR",
   },
   {
-    title: "No answer",
+    title: "No rule",
     note: "no review requested, and no rule in steward.toml says who should have it",
     holds: (s) => !s.author_is_bot && s.blocked_on === "UNKNOWN",
   },
@@ -75,15 +107,28 @@ export function Component() {
       ),
   });
 
+  // Longest wait first within each group.
+  const filled = useMemo(
+    () =>
+      groups.map((group) => {
+        const began = (row: Standing) =>
+          new Date(group.waitingSince?.(row) ?? row.since).getTime();
+        return {
+          ...group,
+          rows: (data ?? [])
+            .filter(group.holds)
+            .sort((a, b) => began(a) - began(b)),
+        };
+      }),
+    [data],
+  );
+
   // Everything the keys can land on, in the order the eye reads them. Bots are
   // collapsed by default and excluded: a cursor that walks into a hidden group
   // looks broken.
   const walkable = useMemo(
-    () =>
-      (data ?? []).filter((row) =>
-        groups.slice(0, -1).some((group) => group.holds(row)),
-      ),
-    [data],
+    () => filled.slice(0, -1).flatMap((group) => group.rows),
+    [filled],
   );
 
   const at = walkable[Math.min(cursor, walkable.length - 1)];
@@ -136,7 +181,10 @@ export function Component() {
     );
   }
 
-  const needing = data.filter((row) => groups[0].holds(row)).length;
+  const needing = data.filter(
+    (row) =>
+      needsReview(row) || (!row.author_is_bot && row.blocked_on === "MERGER"),
+  ).length;
 
   return (
     <>
@@ -158,15 +206,15 @@ export function Component() {
       </div>
 
       <div className="flex flex-col gap-7">
-        {groups.map((group) => {
-          const rows = data.filter(group.holds);
-          if (rows.length === 0) return null;
+        {filled.map((group) => {
+          if (group.rows.length === 0) return null;
           return (
             <Group
               key={group.title}
               title={group.title}
               note={group.note}
-              rows={rows}
+              rows={group.rows}
+              waitingSince={group.waitingSince}
               repository={repository}
               collapsed={group.title === "Bots"}
               cursorOn={at?.number}
@@ -200,6 +248,7 @@ function Group({
   title,
   note,
   rows,
+  waitingSince,
   repository,
   collapsed,
   cursorOn,
@@ -207,6 +256,7 @@ function Group({
   title: string;
   note: string;
   rows: Standing[];
+  waitingSince?: (standing: Standing) => string;
   repository: Repository;
   collapsed: boolean;
   cursorOn: number | undefined;
@@ -243,6 +293,7 @@ function Group({
               key={standing.number}
               repository={repository}
               standing={standing}
+              waitingSince={waitingSince?.(standing)}
               first={index === 0}
               under={standing.number === cursorOn}
             />
@@ -256,11 +307,13 @@ function Group({
 function Row({
   repository,
   standing,
+  waitingSince,
   first,
   under,
 }: {
   repository: Repository;
   standing: Standing;
+  waitingSince?: string;
   first: boolean;
   under: boolean;
 }) {
@@ -291,6 +344,11 @@ function Row({
           <span className="truncate">
             {standing.author ?? "author since deleted"}
           </span>
+          {standing.reply ? (
+            <span className="truncate text-foreground">
+              · {standing.reply.by} replied {since(standing.reply.at)} ago
+            </span>
+          ) : null}
           {standing.last_kind ? (
             <span className="hidden truncate md:inline">
               · last:{" "}
@@ -324,9 +382,13 @@ function Row({
 
       <span
         className="text-right font-mono text-xs tabular-nums text-muted-foreground"
-        title={`in ${standing.state} since ${new Date(standing.since).toLocaleString()}`}
+        title={
+          waitingSince
+            ? `waiting since ${new Date(waitingSince).toLocaleString()}`
+            : `in ${standing.state} since ${new Date(standing.since).toLocaleString()}`
+        }
       >
-        {since(standing.since)}
+        {since(waitingSince ?? standing.since)}
       </span>
 
       <a
