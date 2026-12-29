@@ -26,8 +26,9 @@ db:
     sqlite3 {{data_dir}}/steward.db
 
 # Throw the development database away. Everything in it can be synced again.
+# The rules in steward.toml, beside it, cannot, so they stay.
 clean:
-    rm -rf {{data_dir}}
+    rm -f {{data_dir}}/steward.db {{data_dir}}/steward.db-wal {{data_dir}}/steward.db-shm
 
 # Each test makes its own database file, so this never touches tmp/data.
 test *args:

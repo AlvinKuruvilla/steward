@@ -122,6 +122,35 @@ def test_every_standing_carries_its_derivation(client: TestClient) -> None:
             assert row["blocked_on"] == "UNKNOWN"
 
 
+def test_rules_answer_for_untriaged_pull_requests(
+    client: TestClient, tmp_path: Path
+) -> None:
+    url = "/api/repositories/precogly/precogly/pulls"
+    unanswered = {
+        r["number"] for r in client.get(url).json() if r["derivation"] == "UNKNOWN"
+    }
+    assert unanswered, "the recording has no untriaged pull request to check"
+
+    # Written after the first request: an edit applies without a restart.
+    (tmp_path / "steward.toml").write_text(
+        '["precogly/precogly".review]\nunrequested_open = "reviewer"\n'
+        '["precogly/precogly".bots]\nunrequested_open = "nobody"\n'
+    )
+    rows = {r["number"]: r for r in client.get(url).json()}
+    for number in unanswered:
+        row = rows[number]
+        assert row["derivation"] == "POLICY"
+        assert row["blocked_on"] == ("NOBODY" if row["author_is_bot"] else "REVIEWER")
+
+
+def test_a_broken_rule_file_is_reported(client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "steward.toml").write_text('["precogly/precogly".reviews]')
+    answer = client.get("/api/repositories/precogly/precogly/pulls")
+    assert answer.status_code == 500
+    assert "steward.toml" in answer.json()["detail"]
+    assert "no setting 'reviews'" in answer.json()["detail"]
+
+
 def test_a_pull_request_carries_its_evidence(client: TestClient) -> None:
     body = client.get("/api/repositories/precogly/precogly/pulls/322").json()
 

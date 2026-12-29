@@ -51,6 +51,11 @@ const groups: {
     holds: (s) => !s.author_is_bot && s.blocked_on === "UNKNOWN",
   },
   {
+    title: "Nobody",
+    note: "a rule in steward.toml says nobody holds these",
+    holds: (s) => !s.author_is_bot && s.blocked_on === "NOBODY",
+  },
+  {
     title: "Bots",
     note: "opened by a machine, waiting on a policy rather than a person",
     holds: (s) => s.author_is_bot,
@@ -76,7 +81,7 @@ export function Component() {
   const walkable = useMemo(
     () =>
       (data ?? []).filter((row) =>
-        groups.slice(0, 3).some((group) => group.holds(row)),
+        groups.slice(0, -1).some((group) => group.holds(row)),
       ),
     [data],
   );
