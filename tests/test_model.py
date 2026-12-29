@@ -18,6 +18,7 @@ from steward.model import (
     EventKind,
     IssueStateReason,
     LabelPayload,
+    OpenedPayload,
     Payload,
     PullRequestReviewState,
     ReviewPayload,
@@ -40,6 +41,7 @@ PAYLOADS = st.one_of(
         previous_state=st.sampled_from(PullRequestReviewState),
         review_id=st.text(),
     ),
+    st.builds(OpenedPayload, title=st.text(), draft=st.booleans()),
     st.builds(LabelPayload, name=st.text()),
     st.builds(CommitPayload, oid=st.text()),
     st.builds(

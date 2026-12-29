@@ -92,8 +92,7 @@ class EventKind(StrEnum):
     # would be the only one the log knows, and it goes stale on the first edit.
     RENAMED = "renamed"
 
-    # A PR opened as a draft emits neither, so the opening state is recovered
-    # backwards from whichever of these fires first.
+    # A PR opened as a draft emits neither. OPENED carries that instead.
     READY_FOR_REVIEW = "ready_for_review"
     CONVERT_TO_DRAFT = "convert_to_draft"
 
@@ -162,12 +161,15 @@ class DismissalPayload:
 
 
 @dataclass(frozen=True, slots=True)
-class TitlePayload:
-    "The title a subject was opened with"
+class OpenedPayload:
+    "The title a subject was opened with, and whether it opened as a draft"
 
     # Ref: https://docs.github.com/en/rest/pulls/pulls
 
     title: str
+    # GitHub has no field for this. The normalizer works it out from the draft
+    # events and the current `draft` flag.
+    draft: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,7 +230,7 @@ class StateReasonPayload:
 # forgets a shape, so widen it only alongside the folds that consume it.
 Payload = (
     ActorRef
-    | TitlePayload
+    | OpenedPayload
     | RenamePayload
     | ReviewPayload
     | DismissalPayload
@@ -241,7 +243,7 @@ Payload = (
 
 PayloadType = (
     type[ActorRef]
-    | type[TitlePayload]
+    | type[OpenedPayload]
     | type[RenamePayload]
     | type[ReviewPayload]
     | type[DismissalPayload]
@@ -252,7 +254,7 @@ PayloadType = (
 )
 
 PAYLOAD_FOR: dict[EventKind, PayloadType | None] = {
-    EventKind.OPENED: TitlePayload,
+    EventKind.OPENED: OpenedPayload,
     EventKind.RENAMED: RenamePayload,
     EventKind.READY_FOR_REVIEW: None,
     EventKind.CONVERT_TO_DRAFT: None,
@@ -324,7 +326,7 @@ def validate_payload(kind: EventKind, payload: Payload) -> None:
 
 # The JSONB round trip.
 #
-# Payload shapes are flat and hold only str, int and StrEnum fields, so both
+# Payload shapes are flat and hold only str, int, bool and StrEnum fields, so both
 # directions are plain field access. Encoding goes by reflection. Decoding is
 # written out per shape, which lets mypy check every construction against the
 # dataclass it rebuilds; the price is that field names appear here as well as on
@@ -367,8 +369,8 @@ def payload_from_dict(kind: EventKind, data: Mapping[str, JsonValue]) -> Payload
             previous_state=PullRequestReviewState(_str(data, "previous_state")),
             review_id=_str(data, "review_id"),
         )
-    if shape is TitlePayload:
-        return TitlePayload(title=_str(data, "title"))
+    if shape is OpenedPayload:
+        return OpenedPayload(title=_str(data, "title"), draft=_bool(data, "draft"))
     if shape is RenamePayload:
         return RenamePayload(before=_str(data, "before"), after=_str(data, "after"))
     if shape is LabelPayload:
@@ -406,6 +408,13 @@ def _str(data: Mapping[str, JsonValue], name: str) -> str:
     value = _field(data, name)
     if not isinstance(value, str):
         raise ValueError(f"payload field {name} must be a string, got {value!r}")
+    return value
+
+
+def _bool(data: Mapping[str, JsonValue], name: str) -> bool:
+    value = _field(data, name)
+    if not isinstance(value, bool):
+        raise ValueError(f"payload field {name} must be a boolean, got {value!r}")
     return value
 
 

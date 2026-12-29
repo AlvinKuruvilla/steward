@@ -23,8 +23,8 @@ so.
 ## Why
 
 GitHub answers "what needs me today" with a list sorted by update time, and its
-current fields cannot do better. `isDraft` is false on every merged pull request
-whatever it was opened as; a review that only commented looks like one that
+current fields cannot do better. `isDraft` says whether a pull request is a draft
+now, not how long it was one; a review that only commented looks like one that
 asked for changes.
 
 The event stream answers both exactly. Folding it classified every open pull

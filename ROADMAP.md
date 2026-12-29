@@ -106,15 +106,18 @@ call and no model in the path.
                                                                     v
                                                           MERGED / CLOSED
 
-    A PR opened as a draft emits no event saying so. The opening state is
-    recovered backwards from whichever of ReadyForReview / ConvertToDraft
-    comes first, and `isDraft` is never read — on a merged PR it is always
-    false regardless of how the PR began.
+    A PR opened as a draft emits no event saying so. The first of its
+    ReadyForReview / ConvertToDraft events says how it opened. With neither, its
+    draft state never changed, so the current `draft` flag does. Checked against
+    GH Archive's `opened` events for 500 PRs opened in one hour of June 2025,
+    half of them drafts: 64 could no longer be read, and the rule was right on
+    all 436 others.
 
 Three things the audit says this has to handle from day one:
 
-- **Draft intervals** reconstructed from events, not from `isDraft`. Reading the
-  current field is what produced the one wrong `UNKNOWN` in the drafted design.
+- **Draft intervals** reconstructed from events. `isDraft` says only whether a PR
+  is a draft now, so reading it alone produced the one wrong `UNKNOWN` in the
+  drafted design.
 - **`COMMENTED` reviews create no obligation.** GitHub records neither a request
   nor an approval, so neither does Steward. Precogly PR #382 merged this way and
   any engine that infers "changes were requested" from a comment gets it wrong.
