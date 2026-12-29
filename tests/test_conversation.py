@@ -1,4 +1,4 @@
-"""Tests for `fetch.texts` and the endpoint that serves it."""
+"""Tests for `fetch.conversation` and the endpoint that serves it."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from githubkit import GitHub
 from steward import api
 
 ISSUE = "/repos/precogly/precogly/issues/763"
-URL = "/api/repositories/precogly/precogly/pulls/763/texts"
+URL = "/api/repositories/precogly/precogly/pulls/763/conversation"
 PAGE = "https://github.com/precogly/precogly/pull/763"
 
 
@@ -25,6 +25,15 @@ def _written(event: str, number: int, html: str) -> dict[str, Any]:
         "body_html": html,
         "html_url": f"{PAGE}#{number}",
     }
+
+
+def _source(number: int, repository: str, **rest: Any) -> dict[str, Any]:
+    return {
+        "number": number,
+        "title": f"Title {number}",
+        "html_url": f"https://github.com/{repository}/issues/{number}",
+        "repository": {"full_name": repository},
+    } | rest
 
 
 ANSWERS: dict[str, Any] = {
@@ -76,7 +85,7 @@ def test_text_is_keyed_by_the_event_it_belongs_to(
         return httpx.Response(200, json=ANSWERS[request.url.path])
 
     _github(monkeypatch, answer)
-    texts = client.get(URL).json()
+    texts = client.get(URL).json()["texts"]
 
     # The label event has no text. Review 4 has neither text nor notes.
     assert set(texts) == {"pr:763:opened", "node-2", "node-3", "node-5"}
@@ -93,6 +102,52 @@ def test_text_is_keyed_by_the_event_it_belongs_to(
             "reactions": {},
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("source", "state"),
+    [
+        ({"state": "open"}, "open"),
+        ({"state": "closed", "state_reason": "not_planned"}, "not_planned"),
+        ({"state": "closed", "state_reason": None}, "completed"),
+        (
+            {"state": "open", "draft": True, "pull_request": {"merged_at": None}},
+            "draft",
+        ),
+        ({"state": "closed", "pull_request": {"merged_at": None}}, "closed"),
+        (
+            {"state": "closed", "pull_request": {"merged_at": "2026-12-24T19:00:00Z"}},
+            "merged",
+        ),
+    ],
+)
+def test_a_mention_carries_where_it_was_made(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    source: dict[str, Any],
+    state: str,
+) -> None:
+    mention = {
+        "event": "cross-referenced",
+        "created_at": "2026-12-24T18:40:14Z",
+        "source": {"issue": _source(65, "GSA-TTS/precogly", **source)},
+    }
+    answers = ANSWERS | {f"{ISSUE}/timeline": [mention]}
+    _github(monkeypatch, lambda r: httpx.Response(200, json=answers[r.url.path]))
+
+    kind = "pull_request" if "pull_request" in source else "issue"
+    assert client.get(URL).json()["references"] == {
+        # The id the normalizer gives the same event, because the page matches
+        # the two by id.
+        f"xref:763:{kind}:65:2026-12-24T18:40:14+00:00": {
+            "repository": "GSA-TTS/precogly",
+            "number": 65,
+            "title": "Title 65",
+            "url": "https://github.com/GSA-TTS/precogly/issues/65",
+            "is_pull_request": kind == "pull_request",
+            "state": state,
+        }
+    }
 
 
 def test_a_github_failure_is_reported(

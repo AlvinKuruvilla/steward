@@ -261,9 +261,8 @@ def events_for_pull_request(
             # The one timeline event REST gives no id of any kind. The key is
             # built from the event's own fields, never from arrival order, so
             # that a second sync produces the same one.
-            source_id = (
-                f"xref:{pr.number}:{source_type.value}:{source.number}"
-                f":{occurred_at.isoformat()}"
+            source_id = cross_reference_id(
+                pr.number, source_type, source.number, occurred_at
             )
             acted_by = _user(item.actor)
             payload = CrossReferencePayload(
@@ -316,6 +315,15 @@ def events_for_pull_request(
         key=lambda event: (event.occurred_at, event.kind is not EventKind.OPENED)
     )
     return events
+
+
+def cross_reference_id(
+    number: int, source_type: SubjectType, source_number: int, occurred_at: datetime
+) -> str:
+    """The `source_id` of a `CROSS_REFERENCED` event on pull request `number`."""
+    return (
+        f"xref:{number}:{source_type.value}:{source_number}:{occurred_at.isoformat()}"
+    )
 
 
 def opened_id(number: int) -> str:

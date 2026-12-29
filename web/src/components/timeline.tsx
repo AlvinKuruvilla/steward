@@ -1,9 +1,12 @@
 import {
   ChevronRight,
+  CircleCheck,
   CircleDot,
+  CircleSlash,
   Eye,
   GitCommitHorizontal,
   GitMerge,
+  GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
   Link2,
@@ -22,6 +25,7 @@ import {
   type Episode,
   type Moment,
   type Reactions,
+  type Reference,
   type Text,
 } from "@/api";
 import { Avatar } from "@/components/avatar";
@@ -79,13 +83,19 @@ const icons: Record<string, LucideIcon> = {
 export function Timeline({
   events,
   episodes,
+  repository,
   texts,
+  references,
   commitUrl,
 }: {
   events: Moment[];
   episodes: Episode[];
+  /** `owner/name`, left off the number of a mention made inside it. */
+  repository: string;
   /** By event id. `undefined` while loading, `null` if they cannot be read. */
   texts: Record<string, Text> | null | undefined;
+  /** By event id. `undefined` until they load, or if they cannot be read. */
+  references: Record<string, Reference> | undefined;
   commitUrl: (oid: string) => string;
 }) {
   const [collapsed, setCollapsed] = useState(
@@ -132,6 +142,8 @@ export function Timeline({
               key={`${entry.run.moments[0].id}:${collapsed}`}
               run={entry.run}
               collapsed={collapsed}
+              repository={repository}
+              references={references}
               texts={texts}
               commitUrl={commitUrl}
             />
@@ -145,11 +157,15 @@ export function Timeline({
 function Line({
   run,
   collapsed,
+  repository,
+  references,
   texts,
   commitUrl,
 }: {
   run: Run;
   collapsed: boolean;
+  repository: string;
+  references: Record<string, Reference> | undefined;
   texts: Record<string, Text> | null | undefined;
   commitUrl: (oid: string) => string;
 }) {
@@ -173,6 +189,8 @@ function Line({
   const text = texts?.[last.id];
   const preview = useMemo(() => (text ? firstWords(text) : ""), [text]);
 
+  const mentions = run.moments.flatMap(({ id }) => references?.[id] ?? []);
+
   const heading = (
     <>
       {last.actor ? (
@@ -185,7 +203,9 @@ function Line({
           ) : null}{" "}
         </>
       ) : null}
-      {says(run, commitUrl)}
+      {mentions.length > 0
+        ? "mentioned this pull request"
+        : says(run, commitUrl)}
     </>
   );
 
@@ -231,6 +251,13 @@ function Line({
         ) : (
           heading
         )}
+        {mentions.map((reference) => (
+          <Mention
+            key={reference.url}
+            reference={reference}
+            repository={repository}
+          />
+        ))}
         {opens && open
           ? run.moments.map((moment) => (
               <Body key={moment.id} moment={moment} texts={texts} />
@@ -296,6 +323,53 @@ function firstWords({ html, notes }: Text): string {
   for (const quote of body.querySelectorAll("blockquote")) quote.remove();
   // 200 characters is more than one line of the timeline can show.
   return (body.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
+const marks: Record<Reference["state"], [icon: LucideIcon, tone: string]> = {
+  open: [CircleDot, "text-[var(--color-open)]"],
+  draft: [GitPullRequestDraft, "text-[var(--color-draft)]"],
+  merged: [GitMerge, "text-[var(--color-merged)]"],
+  closed: [GitPullRequestClosed, "text-[var(--color-closed)]"],
+  completed: [CircleCheck, "text-[var(--color-merged)]"],
+  not_planned: [CircleSlash, "text-[var(--color-draft)]"],
+  duplicate: [CircleSlash, "text-[var(--color-draft)]"],
+};
+
+/** An issue or pull request that mentions the one on screen. */
+function Mention({
+  reference,
+  repository,
+}: {
+  reference: Reference;
+  repository: string;
+}) {
+  const [icon, tone] = marks[reference.state];
+  const Icon =
+    reference.is_pull_request && reference.state === "open"
+      ? GitPullRequest
+      : icon;
+
+  return (
+    <a
+      href={reference.url}
+      target="_blank"
+      rel="noreferrer"
+      className="group/mention flex min-w-0 items-center gap-2 pt-1 text-sm text-foreground"
+    >
+      <Icon className={`size-3.5 shrink-0 ${tone}`} aria-hidden />
+      <span className="sr-only">
+        {reference.state.replace("_", " ")}{" "}
+        {reference.is_pull_request ? "pull request" : "issue"}
+      </span>
+      <span className="truncate group-hover/mention:underline">
+        {reference.title}
+      </span>
+      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+        {reference.repository === repository ? "" : reference.repository}#
+        {reference.number}
+      </span>
+    </a>
+  );
 }
 
 /** The text of a description, comment or review, with a review's notes. */
@@ -412,8 +486,9 @@ function says(run: Run, commitUrl: (oid: string) => string): ReactNode {
       return `added ${names(run, "name")}`;
     case "unlabeled":
       return `removed ${names(run, "name")}`;
-    // Not a link: the number can belong to another repository, but the event
-    // does not record which one.
+    // Shown until `references` loads, or if it cannot be read. Not a link,
+    // because the number can belong to another repository, which the event does
+    // not record.
     case "cross_referenced":
       return `mentioned this in ${names(run, "source_number", "#")}`;
     case "renamed":
