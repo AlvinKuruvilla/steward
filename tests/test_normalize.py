@@ -22,9 +22,19 @@ from typing import Any
 import httpx
 import pytest
 from githubkit import GitHub
+from githubkit.utils import UNSET
+from githubkit_schemas.latest.models import (
+    ReviewRequestedIssueEvent,
+    TimelineAssignedIssueEvent,
+)
 
 from steward.model import EventKind, OpenedPayload, validate_payload
-from steward.normalize import IGNORED, KIND_FOR_EVENT, events_for_pull_request
+from steward.normalize import (
+    IGNORED,
+    KIND_FOR_EVENT,
+    NormalizationError,
+    events_for_pull_request,
+)
 
 FIXTURE = Path(__file__).parent / "data" / "precogly_rest_timeline.json"
 TIMELINE = re.compile(r"^/repos/precogly/precogly/issues/(\d+)/timeline$")
@@ -127,6 +137,43 @@ def test_opened_says_whether_it_was_a_draft(
     )
     assert isinstance(opened.payload, OpenedPayload)
     assert opened.payload.draft is opened_as_draft
+
+
+@pytest.mark.parametrize("absent", [UNSET, None])
+def test_a_review_request_that_names_nobody_is_kept_without_a_payload(
+    github: GitHub[Any], absent: object
+) -> None:
+    pr, request = next(
+        (pr, item)
+        for pr, timeline in _pulls_and_timelines(github)
+        for item in timeline
+        if isinstance(item, ReviewRequestedIssueEvent)
+    )
+    nameless = request.model_copy(
+        update={"requested_reviewer": absent, "requested_team": absent}
+    )
+    event = next(
+        event
+        for event in events_for_pull_request(pr, [nameless])
+        if event.source_id == request.node_id
+    )
+    assert event.kind is EventKind.REVIEW_REQUESTED
+    assert event.payload is None
+
+
+def test_an_assignment_that_names_nobody_is_refused(github: GitHub[Any]) -> None:
+    pr, _ = _pulls_and_timelines(github)[0]
+    # Built by hand because the recording has no assignments, and without
+    # validation because githubkit's model requires an assignee.
+    nameless = TimelineAssignedIssueEvent.model_construct(
+        node_id="assignment",
+        event="assigned",
+        created_at="2026-09-21T19:00:26Z",
+        actor=pr.user,
+        assignee=None,
+    )
+    with pytest.raises(NormalizationError, match="names neither"):
+        events_for_pull_request(pr, [nameless])
 
 
 def _without(timeline: list[Any], *names: str) -> list[Any]:
