@@ -83,6 +83,8 @@ need no network and no token. Each one gets its own database file, so
 - [`docs/design/0003-facts-and-deltas.md`](docs/design/0003-facts-and-deltas.md) —
   facts rather than verdicts, the proposed delta view, and a parked code review
   design.
+- [`docs/design/0004-event-log.md`](docs/design/0004-event-log.md) — why the event
+  log reads REST, keeps only normalized events, and uses one flat event type.
 
 ## License
 
