@@ -201,8 +201,12 @@ def events_for_pull_request(
             occurred_at = _when(item.created_at, "review request")
             source_id = item.node_id
             acted_by = _user(item.actor)
-            # A review can be requested from a team, which has no login.
-            payload = _named(item.requested_reviewer, item.requested_team, item.node_id)
+            # A review can be requested from a team, which has no login. GitHub
+            # sometimes leaves out both the user and the team. The event is kept
+            # without a payload then, because the request was still made.
+            user, team = item.requested_reviewer, item.requested_team
+            if user not in (UNSET, None) or team not in (UNSET, None):
+                payload = _named(user, team, item.node_id)
 
         elif isinstance(item, ReviewDismissedIssueEvent):
             # GitHub overwrites the review's own state on dismissal, so
