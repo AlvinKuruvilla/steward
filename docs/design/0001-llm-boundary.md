@@ -67,39 +67,38 @@ this is a trust boundary like any other.
 
 A principle nobody can fail is a preference. Each of these breaks the build.
 
-**Package boundary.** `steward.engine` is a package with no dependency — direct
-or transitive — on an HTTP client or a model SDK. `steward.enrich` is where those
-live. An `import-linter` contract forbids `steward.engine` from importing
-`steward.enrich`, `httpx`, `requests`, or any provider SDK, and CI runs it.
+As of 2026-12-30 the Rust crates in [`0005`](0005-rust-crates.md) are not written
+yet. Of the checks below, only the `ATTACH` authorizer exists, in the Python backend
+that those crates will replace.
 
-**Dependency groups.** Model SDKs are an optional group in `pyproject.toml`.
-`uv sync --no-group enrich` installs a Steward with no model code on disk at all,
-and the full engine test suite passes against it. This is the V3 acceptance test:
-uninstalling enrichment leaves Steward working, with one feature visibly absent
-and no state changed.
+**Crate boundary.** `steward-core` derives every state. It is built without Rust's
+standard library, so code in it that opens a socket does not compile.
+`steward-store` holds the database connection and depends on no HTTP client,
+directly or indirectly. CI compares its dependencies with a committed list. Model
+SDKs go in `steward-enrich`, which neither crate depends on.
+
+**Optional feature.** The window includes enrichment through a Cargo feature that
+is off by default. A build without it contains no model code. The full engine test
+suite passes against that build. This is the V3 acceptance test: leaving enrichment
+out leaves Steward working, with one feature visibly absent and no state changed.
 
 **Separate files, separate processes.** Enrichment rows live in their own SQLite
 file, written by an enrichment process and never opened by the engine's. The
 engine's connection installs an authorizer that denies `ATTACH`, so a query that
 reaches for the enrichment file fails at the statement rather than succeeding
 quietly. How the interface shows enrichment beside engine state without the
-engine reading it depends on how the window talks to the backend, which is not
-settled yet.
+engine reading it is not settled yet.
 
 SQLite has no roles, so none of this is the database refusing. The engine process
 could open the file if someone wrote the code to; the authorizer is installed by
-the code it restricts. What stops that code is the import contract above and a
-reviewer reading a diff that names the enrichment file. Until 2026-09-23 this was
-a Postgres schema the engine's role held no grant on, which the database
-enforced; the move to a desktop app gave that up, for the reasons in
-[`ROADMAP.md`](../../ROADMAP.md).
+the code it restricts. What stops that code is a reviewer reading a diff that names
+the enrichment file. Until 2026-09-23 this was a Postgres schema the engine's role
+held no grant on, which the database enforced; the move to a desktop app gave that
+up, for the reasons in [`ROADMAP.md`](../../ROADMAP.md).
 
-**Types.** Enrichment output is `Unverified[T]`, and nothing in the engine's
-signatures accepts one. `mypy --strict` rejects the call at the point someone
-tries to unwrap it into a state transition.
-
-**Runtime.** The fold runs in a context with no network access. A model call
-inside it raises rather than succeeding slowly.
+**Types.** Enrichment output is `Unverified<T>`, defined in `steward-enrich`. No
+function in `steward-core` or `steward-store` can accept one, because neither crate
+can name the type.
 
 ## The audition
 
@@ -164,8 +163,8 @@ confident label. The competitor's label will be wrong some fraction of the time
 and nobody will know which fraction.
 
 **The boundary costs real engineering.** A separate process and database file, a
-separate package, an import contract, a dependency group, a type wrapper. Every
-one is a thing to maintain; a cheaper project would write the rule in a README and
+separate crate, a list of allowed dependencies, a Cargo feature, a type wrapper.
+Every one is a thing to maintain; a cheaper project would write the rule in a README and
 trust code review.
 
 **Nothing outside the code enforces it.** The Postgres role was the one layer the
