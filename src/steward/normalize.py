@@ -107,6 +107,7 @@ IGNORED = frozenset(
         "connected",
         "convert_to_issue",
         "copilot_work_finished",
+        "copilot_work_finished_failure",
         "copilot_work_started",
         "demilestoned",
         "deployed",
