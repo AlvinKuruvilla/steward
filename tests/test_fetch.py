@@ -85,6 +85,33 @@ async def test_a_single_page_is_not_requested_twice(recorded: dict[str, Any]) ->
     assert calls == 1
 
 
+async def test_a_pull_request_with_an_archived_label_is_read(
+    recorded: dict[str, Any],
+) -> None:
+    pull = dict(recorded["pulls"][0])
+    pull["labels"] = [
+        {
+            "id": 1,
+            "node_id": "LA_1",
+            "url": "https://api.github.com/repos/precogly/precogly/labels/mypy_primer",
+            "name": "mypy_primer",
+            "description": None,
+            "color": "ededed",
+            "default": False,
+            "archived_at": "2026-10-06T12:57:49Z",
+            "archived_by": pull["user"],
+        }
+    ]
+    gh: GitHub[Any] = GitHub(
+        "recorded",
+        async_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=[pull])),
+    )
+
+    read = [pr async for pr in pull_requests(gh, "precogly", "precogly")]
+
+    assert [pr.number for pr in read] == [pull["number"]]
+
+
 def _refs(nodes: list[Any], after: str | None = None) -> httpx.Response:
     """One GraphQL page of tags. `after` is the cursor of the page that follows."""
     page_info = {"hasNextPage": after is not None, "endCursor": after}

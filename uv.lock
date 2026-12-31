@@ -452,27 +452,27 @@ wheels = [
 
 [[package]]
 name = "githubkit-schemas"
-version = "26.9.21"
+version = "26.12.30"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "githubkit" },
     { name = "githubkit-schemas-2026-03-10" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1e/57/17a20caea8a36f7ac6b9f4ef640436597f495dbd88ae492ce821c2c5d36d/githubkit_schemas-26.9.21.tar.gz", hash = "sha256:a3d789a4f7d6ed372a7209b15aefd72a00f4cca75f8348dfd7bdc3ffe89bee9a", size = 124977, upload-time = "2026-09-21T09:02:42.482Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8e/71/1ee791b51280175865a52d55b110c01c861b2b44c2497f33cfc673762a2d/githubkit_schemas-26.12.30.tar.gz", hash = "sha256:40e934fbb2f8494869727e3a382fcf593f49225bb173270629d496009f6281bc", size = 138490, upload-time = "2026-12-30T07:03:39.744Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1d/e8/8b9e2c87fb3ce4f3b52c2f4e7fb9304a9e3de5931eccd6e8ebf25330ec5a/githubkit_schemas-26.9.21-py3-none-any.whl", hash = "sha256:9ea2cb57f190d76442245cd5006885d495297bb2e430628d15795de1f2dd1d0a", size = 127923, upload-time = "2026-09-21T09:02:33.662Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/32/36233ce01b558b6ee634f745faf2df75a28c5c268ba603d85a33232848c0/githubkit_schemas-26.12.30-py3-none-any.whl", hash = "sha256:82a2eddadafb1c18628d30d0ec99268138a1025ff66f3b8facdabeb2878ac882", size = 141495, upload-time = "2026-12-30T07:03:31.637Z" },
 ]
 
 [[package]]
 name = "githubkit-schemas-2026-03-10"
-version = "26.9.21"
+version = "26.12.30"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "githubkit-schemas" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f8/ae/731356456e6a4b472ae87ef83e48a1842bc6d19a2ed5b39e8483c60ba0f3/githubkit_schemas_2026_03_10-26.9.21.tar.gz", hash = "sha256:81f9752629adec049d12b1d30498b453e2227fa40b79d2be40e38461422ff850", size = 1390351, upload-time = "2026-09-21T09:02:44.468Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3b/6c/68b58799b38a91405e4553afb2ab0aa5950aa0ae9ee64353197bb5d2a6d5/githubkit_schemas_2026_03_10-26.12.30.tar.gz", hash = "sha256:f026ce3a86e0161b70049ea7aec6b92fe4e2f4c58f03be5ba947100f07e13e8a", size = 1606299, upload-time = "2026-12-30T07:03:42.422Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/bd/d9bfca93c5a51ef75416a6e3482aa15e7d78473b1fc444fd3b97d12a5063/githubkit_schemas_2026_03_10-26.9.21-py3-none-any.whl", hash = "sha256:60a7c9d7cab06a8bf58b8bc8445333939a9ae3b54dd85e6f083674dd46ecc551", size = 3497962, upload-time = "2026-09-21T09:02:36.973Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/42/487183aab93eda52424e62fd19e3410796b7f72c141e00566425b63059f4/githubkit_schemas_2026_03_10-26.12.30-py3-none-any.whl", hash = "sha256:4fe7ce00b9932f825c195eb84fb2cd485974a06bcade11aa8a78c9d4015c80f5", size = 4080635, upload-time = "2026-12-30T07:03:34.825Z" },
 ]
 
 [[package]]
@@ -1314,6 +1314,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "githubkit" },
+    { name = "githubkit-schemas" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "typer" },
@@ -1337,6 +1338,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "githubkit", specifier = ">=0.16.1" },
+    { name = "githubkit-schemas", specifier = ">=26.11.5" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "typer", specifier = ">=0.27.2" },
