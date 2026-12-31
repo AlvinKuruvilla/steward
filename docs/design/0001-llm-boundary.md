@@ -71,7 +71,7 @@ As of 2026-12-30 two of the checks below exist. CI builds `steward-core` without
 standard library, but the app does not use the crate yet. The `ATTACH` authorizer
 is in the Python backend, which still derives every state the app shows, and in
 `steward-store`. `steward`, the other new crate in [`0005`](0005-rust-crates.md), has
-only the code that syncs a repository from GitHub.
+the sync and the views that need only the database.
 
 **Crate boundary.** `steward-core` derives every state. It is built without Rust's
 standard library, so code in it that opens a socket does not compile.
