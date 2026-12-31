@@ -1,0 +1,169 @@
+[
+  {
+    "case": "every setting",
+    "text": "[\"precogly/precogly\".review]\nunrequested_open = \"reviewer\"\n\n[\"precogly/precogly\".bots]\nunrequested_open = \"nobody\"\nlogins = [\"K8s-Triage-Robot\"]\n",
+    "policies": {
+      "precogly/precogly": {
+        "unrequested_open": "reviewer",
+        "bots_unrequested_open": "nobody",
+        "bot_logins": [
+          "k8s-triage-robot"
+        ]
+      }
+    }
+  },
+  {
+    "case": "an empty file",
+    "text": "",
+    "policies": {}
+  },
+  {
+    "case": "a setting left out",
+    "text": "[\"a/b\".review]\nunrequested_open = \"nobody\"",
+    "policies": {
+      "a/b": {
+        "unrequested_open": "nobody",
+        "bots_unrequested_open": "unknown",
+        "bot_logins": []
+      }
+    }
+  },
+  {
+    "case": "an empty section",
+    "text": "[\"a/b\".bots]",
+    "policies": {
+      "a/b": {
+        "unrequested_open": "unknown",
+        "bots_unrequested_open": "unknown",
+        "bot_logins": []
+      }
+    }
+  },
+  {
+    "case": "no rule, written out",
+    "text": "[\"a/b\".review]\nunrequested_open = \"unknown\"",
+    "policies": {
+      "a/b": {
+        "unrequested_open": "unknown",
+        "bots_unrequested_open": "unknown",
+        "bot_logins": []
+      }
+    }
+  },
+  {
+    "case": "a name in capitals",
+    "text": "[\"A/B\".review]\nunrequested_open = \"reviewer\"",
+    "policies": {
+      "a/b": {
+        "unrequested_open": "reviewer",
+        "bots_unrequested_open": "unknown",
+        "bot_logins": []
+      }
+    }
+  },
+  {
+    "case": "two repositories",
+    "text": "[\"a/b\".review]\nunrequested_open = \"reviewer\"\n[\"c/d\".bots]\nlogins = [\"y\", \"X\", \"x\"]",
+    "policies": {
+      "a/b": {
+        "unrequested_open": "reviewer",
+        "bots_unrequested_open": "unknown",
+        "bot_logins": []
+      },
+      "c/d": {
+        "unrequested_open": "unknown",
+        "bots_unrequested_open": "unknown",
+        "bot_logins": [
+          "x",
+          "y"
+        ]
+      }
+    }
+  },
+  {
+    "case": "a table on one line",
+    "text": "\"a/b\" = { bots = { unrequested_open = \"nobody\" } }",
+    "policies": {
+      "a/b": {
+        "unrequested_open": "unknown",
+        "bots_unrequested_open": "nobody",
+        "bot_logins": []
+      }
+    }
+  },
+  {
+    "case": "invalid TOML",
+    "text": "[review",
+    "policies": null
+  },
+  {
+    "case": "no repository",
+    "text": "[review]\nunrequested_open = \"reviewer\"",
+    "policies": null
+  },
+  {
+    "case": "a name without quotes",
+    "text": "[precogly.precogly.review]",
+    "policies": null
+  },
+  {
+    "case": "two slashes",
+    "text": "[\"a/b/c\".review]",
+    "policies": null
+  },
+  {
+    "case": "a number for a repository",
+    "text": "\"a/b\" = 1",
+    "policies": null
+  },
+  {
+    "case": "a misspelled section",
+    "text": "[\"a/b\".reviews]",
+    "policies": null
+  },
+  {
+    "case": "a misspelled setting",
+    "text": "[\"a/b\".review]\nunrequested = \"nobody\"",
+    "policies": null
+  },
+  {
+    "case": "a setting in the wrong section",
+    "text": "[\"a/b\".review]\nlogins = [\"x\"]",
+    "policies": null
+  },
+  {
+    "case": "a holder that does not exist",
+    "text": "[\"a/b\".review]\nunrequested_open = \"me\"",
+    "policies": null
+  },
+  {
+    "case": "a holder in capitals",
+    "text": "[\"a/b\".review]\nunrequested_open = \"Reviewer\"",
+    "policies": null
+  },
+  {
+    "case": "a list of holders",
+    "text": "[\"a/b\".review]\nunrequested_open = [\"reviewer\"]",
+    "policies": null
+  },
+  {
+    "case": "a string of logins",
+    "text": "[\"a/b\".bots]\nlogins = \"x\"",
+    "policies": null
+  },
+  {
+    "case": "a number for a login",
+    "text": "[\"a/b\".bots]\nlogins = [1]",
+    "policies": null
+  },
+  {
+    "case": "the same name in two cases",
+    "text": "[\"a/b\".bots]\n[\"A/b\".bots]",
+    "policies": null
+  },
+  {
+    "case": "the same section twice",
+    "text": "[\"a/b\".bots]\n[\"a/b\".bots]",
+    "policies": null
+  }
+]

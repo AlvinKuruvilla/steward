@@ -1,4 +1,4 @@
-//! The types a pull request's state is worked out from.
+//! The events and rules a pull request's state is worked out from.
 //!
 //! The crate has no access to the network, files or the clock, because it is
 //! built without the standard library. That keeps a language model's output from
@@ -11,3 +11,4 @@
 extern crate alloc;
 
 pub mod model;
+pub mod policy;
