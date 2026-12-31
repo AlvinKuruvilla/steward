@@ -1,4 +1,4 @@
-/** The shapes /api returns. Mirrors src/steward/api.py. */
+/** What the desktop app's commands return. Mirrors `views.rs` and `conversation.rs` in `crates/steward`. */
 
 import { invoke } from "@tauri-apps/api/core";
 
@@ -143,66 +143,82 @@ export interface PullRequest {
   events: Moment[];
 }
 
-/**
- * Where the backend is, and the token it wants. The desktop shell starts the
- * backend on a port the kernel picks and makes a token for this launch, so both
- * are asked for once and then reused.
- */
-interface Backend {
-  url: string;
-  token: string;
-}
-
-let backend: Promise<Backend> | undefined;
-
-function connection(): Promise<Backend> {
-  // A failure is not kept: the shell may still be starting the backend, and
-  // the next request should ask again rather than inherit this one's error.
-  backend ??= invoke<Backend>("backend").catch((error: unknown) => {
-    backend = undefined;
-    throw error;
-  });
-  return backend;
-}
-
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { url, token } = await connection();
-  const response = await fetch(url + path, {
-    ...init,
-    headers: { ...init.headers, authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as {
-      detail?: string;
-    } | null;
-    throw new Error(problem?.detail ?? `${response.status} from ${path}`);
+/** Run one of the commands in `src-tauri/src/main.rs`. */
+async function call<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (problem) {
+    // A command fails with a string. The interface reads `error.message`.
+    throw new Error(String(problem));
   }
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
 }
 
-export function get<T>(path: string): Promise<T> {
-  return request<T>(path);
+/** Every repository that has been synced, and any sync now running. */
+export function getRepositories(): Promise<Repository[]> {
+  return call("repositories");
 }
 
-export function post<T>(path: string, body: unknown): Promise<T> {
-  return request<T>(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+/** Start reading a repository's history. Resolves before it is read. */
+export function addRepository(
+  owner: string,
+  name: string,
+): Promise<Repository> {
+  return call("add_repository", { owner, name });
 }
 
-export function put<T>(path: string, body: unknown): Promise<T> {
-  return request<T>(path, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+/** The open pull requests, the longest wait first. */
+export function getQueue(owner: string, name: string): Promise<Standing[]> {
+  return call("queue", { owner, name });
 }
 
-export function remove(path: string): Promise<void> {
-  return request<void>(path, { method: "DELETE" });
+export function getPullRequest(
+  owner: string,
+  name: string,
+  number: number,
+): Promise<PullRequest> {
+  return call("pull_request", { owner, name, number });
+}
+
+export function getConversation(
+  owner: string,
+  name: string,
+  number: number,
+): Promise<Conversation> {
+  return call("conversation", { owner, name, number });
+}
+
+/** Hold a pull request, in place of any hold already on it. */
+export function placeHold(
+  owner: string,
+  name: string,
+  number: number,
+  until: Until,
+): Promise<Held> {
+  return call("place_hold", { owner, name, number, until });
+}
+
+export function clearHold(
+  owner: string,
+  name: string,
+  number: number,
+): Promise<void> {
+  return call("clear_hold", { owner, name, number });
+}
+
+/** The URL of an account's picture, or null if there is no such account. */
+export function getAvatar(login: string): Promise<string | null> {
+  return call("avatar", { login });
+}
+
+/** Every label's colour as six hex digits, by the label's name. */
+export function getLabelColours(
+  owner: string,
+  name: string,
+): Promise<Record<string, string>> {
+  return call("label_colours", { owner, name });
 }
 
 /**

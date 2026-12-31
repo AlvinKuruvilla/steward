@@ -44,6 +44,20 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
 
+  # The app is outside the workspace, so the `rust` job does not build it. On macOS,
+  # because Tauri needs WebKit packages installed first on Linux.
+  desktop:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      # Tauri's macro fails if the directory of the built interface does not exist.
+      - run: mkdir -p web/dist
+      - run: cargo fmt --check
+        working-directory: src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: src-tauri
+
   rust:
     runs-on: ubuntu-latest
     steps:

@@ -1,194 +1,184 @@
-//! The desktop shell: a window around the interface, and the Python backend it
-//! talks to.
+//! The desktop app: a window around the interface, and the commands it calls.
 //!
-//! At launch the shell makes a token, starts `steward serve` with it, and waits
-//! for the backend's handshake on stdout:
+//! Each command opens the database or asks GitHub, and answers in JSON. The
+//! interface's side of them is `web/src/api.ts`.
 //!
-//! ```text
-//! shell                                   steward serve --watch-stdin
-//!   |  spawn, STEWARD_API_TOKEN=<token>  ->  |
-//!   |                                        |  binds 127.0.0.1:0
-//!   |  <- {"steward":"listening","port":N}   |  (first and only stdout line)
-//!   |                                        |
-//! window                                     |
-//!   |  invoke("backend") -> {url, token}     |
-//!   |  fetch(url + /api/..., Bearer token) ------------------------------>  |
-//!   |                                        |
-//!   |  quit: kill child; crash: stdin EOF -> |  exits
-//! ```
-//!
-//! The token is what keeps other local processes out: the backend listens on
-//! loopback, which every process on the machine shares. It lives only in this
-//! process, the backend's environment, and the page's memory, and is never
-//! logged.
-//!
-//! In a debug build the backend is the repository's own, run through `uv`, with
-//! its database in the repository's `tmp/data` so development never touches an
-//! installed copy's data.
+//! A debug build keeps its database in the repository's `tmp/data`, so development
+//! never touches an installed copy's data.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Mutex;
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::fmt::Display;
+use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, RunEvent, State};
-use tauri_plugin_shell::ShellExt;
-use tauri_plugin_shell::process::{CommandChild, CommandEvent};
-use tokio::sync::watch;
+use steward::github::{Conversation, GitHub};
+use steward::rules;
+use steward::sync::Syncs;
+use steward::views::{self, Held, PullRequest, Repository, Standing, Until, Which};
+use steward_store::Store;
+use tauri::{Manager, State};
 
-/// Where the page sends requests, and what it must send with them.
-#[derive(Clone, Serialize)]
-struct Backend {
-    url: String,
-    token: String,
+/// What every command shares.
+struct App {
+    /// Holds `steward.db` and `steward.toml`.
+    data_dir: PathBuf,
+    /// The connection to GitHub, or why there is none.
+    github: Result<GitHub, String>,
+    syncs: Syncs,
 }
 
-#[derive(Clone)]
-enum Status {
-    Starting,
-    Ready(Backend),
-    Failed(String),
-}
+impl App {
+    fn database(&self) -> PathBuf {
+        self.data_dir.join("steward.db")
+    }
 
-/// The backend's status, which the `backend` command waits on, and its process,
-/// which the shell kills on quit.
-struct Sidecar {
-    status: watch::Receiver<Status>,
-    child: Mutex<Option<CommandChild>>,
-}
+    /// Opened for each command, so that no connection is shared between threads.
+    fn store(&self) -> Result<Store, String> {
+        Store::open(&self.database()).map_err(shown)
+    }
 
-#[derive(Deserialize)]
-struct Handshake {
-    steward: String,
-    port: u16,
-}
-
-/// Long enough for `uv run` to resolve the environment and the backend to
-/// migrate on a cold start; short enough that a backend that will never answer
-/// is reported rather than waited on. Arbitrary.
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Where the page finds the backend. Waits while it is starting.
-#[tauri::command]
-async fn backend(sidecar: State<'_, Sidecar>) -> Result<Backend, String> {
-    let mut status = sidecar.status.clone();
-    let settled = tokio::time::timeout(
-        STARTUP_TIMEOUT,
-        status.wait_for(|s| !matches!(s, Status::Starting)),
-    )
-    .await
-    .map_err(|_| "the backend did not start within 30 seconds".to_string())?
-    .map_err(|_| "the backend's supervisor has gone".to_string())?
-    .clone();
-    match settled {
-        Status::Ready(backend) => Ok(backend),
-        Status::Failed(why) => Err(why),
-        Status::Starting => unreachable!("wait_for returned on a settled status"),
+    fn github(&self) -> Result<&GitHub, String> {
+        self.github.as_ref().map_err(Clone::clone)
     }
 }
 
-/// 32 bytes from the OS, as hex.
-fn token() -> String {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).expect("the OS random source is available");
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+/// An error as the interface shows it.
+fn shown(error: impl Display) -> String {
+    error.to_string()
 }
 
-fn start_backend(app: &AppHandle) -> Result<Sidecar, Box<dyn std::error::Error>> {
-    let token = token();
+// A command without `async` runs on the main thread, where a slow read would freeze the
+// window.
 
-    #[cfg(debug_assertions)]
-    let (command, data_dir) = {
-        let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("src-tauri sits inside the repository")
-            .to_path_buf();
-        let command = app
-            .shell()
-            .command("uv")
-            .args(["run", "steward", "serve"])
-            .current_dir(&repository);
-        (command, repository.join("tmp").join("data"))
-    };
+#[tauri::command(async)]
+fn repositories(app: State<'_, App>) -> Result<Vec<Repository>, String> {
+    views::repositories(&app.store()?, app.syncs.all()).map_err(shown)
+}
 
-    // TODO(alvin): bundle the frozen backend through `externalBin` in
-    // tauri.conf.json. Until then a release build starts, finds no sidecar, and
-    // the interface reports the failure.
-    #[cfg(not(debug_assertions))]
-    let (command, data_dir) = (
-        app.shell().sidecar("steward")?.args(["serve"]),
-        app.path().app_data_dir()?,
-    );
+/// Starts reading a repository's history, and returns before it is read.
+#[tauri::command]
+async fn add_repository(
+    app: State<'_, App>,
+    owner: String,
+    name: String,
+) -> Result<Repository, String> {
+    let github = app.github()?.clone();
+    let progress = app.syncs.start(github, app.database(), &owner, &name);
+    Ok(progress.into())
+}
 
-    let (mut events, child) = command
-        .args(["--watch-stdin", "--data-dir"])
-        .arg(&data_dir)
-        .env("STEWARD_API_TOKEN", &token)
-        .spawn()?;
+#[tauri::command(async)]
+fn queue(app: State<'_, App>, owner: &str, name: &str) -> Result<Vec<Standing>, String> {
+    // Read for each command, so that an edit to the file applies at once.
+    let rules = rules::load(&app.data_dir, owner, name).map_err(shown)?;
+    views::queue(&app.store()?, &rules, owner, name, Which::Open).map_err(shown)
+}
 
-    let (report, status) = watch::channel(Status::Starting);
-    tauri::async_runtime::spawn(async move {
-        while let Some(event) = events.recv().await {
-            match event {
-                CommandEvent::Stdout(line) => {
-                    let handshake = serde_json::from_slice::<Handshake>(&line)
-                        .ok()
-                        .filter(|h| h.steward == "listening");
-                    match handshake {
-                        Some(h) if matches!(*report.borrow(), Status::Starting) => {
-                            let _ = report.send(Status::Ready(Backend {
-                                url: format!("http://127.0.0.1:{}", h.port),
-                                token: token.clone(),
-                            }));
-                        }
-                        // The backend writes nothing else to stdout, so anything
-                        // here is a bug in it; show it rather than drop it.
-                        _ => eprintln!("backend stdout: {}", String::from_utf8_lossy(&line)),
-                    }
-                }
-                CommandEvent::Stderr(line) => {
-                    eprintln!("{}", String::from_utf8_lossy(&line).trim_end());
-                }
-                CommandEvent::Error(error) => eprintln!("backend: {error}"),
-                CommandEvent::Terminated(exit) => {
-                    let _ = report.send(Status::Failed(format!(
-                        "the backend exited (code {:?}, signal {:?}); its stderr is in the terminal",
-                        exit.code, exit.signal
-                    )));
-                }
-                _ => {}
-            }
-        }
-    });
+#[tauri::command(async)]
+fn pull_request(
+    app: State<'_, App>,
+    owner: &str,
+    name: &str,
+    number: u64,
+) -> Result<PullRequest, String> {
+    let rules = rules::load(&app.data_dir, owner, name).map_err(shown)?;
+    views::pull_request(&app.store()?, &rules, owner, name, number).map_err(shown)
+}
 
-    Ok(Sidecar {
-        status,
-        child: Mutex::new(Some(child)),
-    })
+#[tauri::command(async)]
+fn place_hold(
+    app: State<'_, App>,
+    owner: &str,
+    name: &str,
+    number: u64,
+    until: Until,
+) -> Result<Held, String> {
+    views::place_hold(&app.store()?, owner, name, number, &until).map_err(shown)
+}
+
+#[tauri::command(async)]
+fn clear_hold(app: State<'_, App>, owner: &str, name: &str, number: u64) -> Result<(), String> {
+    views::clear_hold(&app.store()?, owner, name, number).map_err(shown)
+}
+
+#[tauri::command]
+async fn conversation(
+    app: State<'_, App>,
+    owner: String,
+    name: String,
+    number: u64,
+) -> Result<Conversation, String> {
+    let github = app.github()?.for_a_screen();
+    github
+        .conversation(&owner, &name, number)
+        .await
+        .map_err(shown)
+}
+
+/// The URL of an account's picture, or `None` if there is no such account.
+#[tauri::command]
+async fn avatar(app: State<'_, App>, login: String) -> Result<Option<String>, String> {
+    let github = app.github()?.for_a_screen();
+    github.avatar(&login).await.map_err(shown)
+}
+
+#[tauri::command]
+async fn label_colours(
+    app: State<'_, App>,
+    owner: String,
+    name: String,
+) -> Result<BTreeMap<String, String>, String> {
+    let github = app.github()?.for_a_screen();
+    github.label_colours(&owner, &name).await.map_err(shown)
+}
+
+/// Connects with the token in `GITHUB_TOKEN`.
+///
+/// TODO(alvin): an installed app is not started from a shell, so it needs another way to
+/// get a token.
+async fn connect() -> Result<GitHub, String> {
+    let token = std::env::var("GITHUB_TOKEN").unwrap_or_default();
+    if token.is_empty() {
+        return Err("GITHUB_TOKEN is not set".to_owned());
+    }
+    GitHub::new(token).map_err(shown)
 }
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
-            let sidecar = start_backend(app.handle())?;
-            app.manage(sidecar);
+            let data_dir = if cfg!(debug_assertions) {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tmp/data")
+            } else {
+                app.path().app_data_dir()?
+            };
+            let state = App {
+                data_dir,
+                github: tauri::async_runtime::block_on(connect()),
+                syncs: Syncs::default(),
+            };
+            // Created before the first commands, because two that create it at the same
+            // time can fail. Each command that reads the database opens it again and
+            // would show the same error, so this one is only printed.
+            if let Err(error) = state.store() {
+                eprintln!("{error}");
+            }
+            app.manage(state);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend])
-        .build(tauri::generate_context!())
-        .expect("tauri.conf.json and the bundled interface are valid")
-        .run(|app, event| {
-            // The shell plugin kills only the children it spawned for the page,
-            // not ones started from Rust. Dropping the child also closes the
-            // backend's stdin, which is what stops a `uv run` grandchild.
-            if let RunEvent::Exit = event {
-                let sidecar = app.state::<Sidecar>();
-                let child = sidecar.child.lock().expect("no panic while held").take();
-                if let Some(child) = child {
-                    let _ = child.kill();
-                }
-            }
-        });
+        .invoke_handler(tauri::generate_handler![
+            repositories,
+            add_repository,
+            queue,
+            pull_request,
+            place_hold,
+            clear_hold,
+            conversation,
+            avatar,
+            label_colours,
+        ])
+        .run(tauri::generate_context!())
+        .expect("tauri.conf.json and the bundled interface are valid");
 }

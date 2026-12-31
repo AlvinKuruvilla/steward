@@ -4,7 +4,7 @@ Status: accepted, 2026-12-30.
 
 As of 2026-12-30 `steward-core`, `steward-store` and `steward` are written. CI checks
 that `steward-core` builds without the standard library.
-`src-tauri` uses none of these crates yet.
+`src-tauri` uses `steward` and `steward-store`.
 
 Steward's Python backend is being ported to Rust. The state rules and the database
 each get a crate without an HTTP client, for the boundary in

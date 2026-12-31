@@ -9,7 +9,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { NavLink, Outlet, useParams } from "react-router";
 
-import { get, type Repository } from "@/api";
+import { getRepositories, type Repository } from "@/api";
 import { AddRepository } from "@/components/add-repository";
 import { Avatar } from "@/components/avatar";
 import { Mark } from "@/components/mark";
@@ -22,7 +22,7 @@ export default function App() {
   const { owner, name } = useParams();
   const { data: repositories } = useQuery({
     queryKey: ["repositories"],
-    queryFn: () => get<Repository[]>("/api/repositories"),
+    queryFn: getRepositories,
     refetchInterval: (query) =>
       query.state.data?.some((r) => r.syncing) ? 1000 : false,
   });

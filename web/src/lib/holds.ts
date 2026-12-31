@@ -2,7 +2,14 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { put, remove, since, type Held, type Standing, type Until } from "@/api";
+import {
+  clearHold,
+  placeHold,
+  since,
+  type Held,
+  type Standing,
+  type Until,
+} from "@/api";
 
 /** Whether a pull request is set aside now. A lifted hold sets nothing aside. */
 export function onHold({ hold }: Standing): boolean {
@@ -52,7 +59,6 @@ export function liftedBy({ until, lifted_at, lifted_by }: Held): string | null {
 /** Place and remove the hold on one pull request. */
 export function useHold(owner: string, name: string, number: number) {
   const client = useQueryClient();
-  const path = `/api/repositories/${owner}/${name}/pulls/${number}/hold`;
   // The inbox and the pull request's page each show the hold.
   const onSuccess = () =>
     Promise.all([
@@ -63,9 +69,9 @@ export function useHold(owner: string, name: string, number: number) {
     ]);
   return {
     place: useMutation({
-      mutationFn: (until: Until) => put<Held>(path, { until }),
+      mutationFn: (until: Until) => placeHold(owner, name, number, until),
       onSuccess,
     }),
-    clear: useMutation({ mutationFn: () => remove(path), onSuccess }),
+    clear: useMutation({ mutationFn: () => clearHold(owner, name, number), onSuccess }),
   };
 }

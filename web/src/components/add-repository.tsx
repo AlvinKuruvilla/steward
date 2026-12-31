@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { post, type Repository } from "@/api";
+import { addRepository } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -14,7 +14,7 @@ export function AddRepository() {
     mutationFn: (repository: string) => {
       const [owner, name] = repository.split("/");
       if (!owner || !name) throw new Error("expected owner/repo");
-      return post<Repository>("/api/repositories", { owner, name });
+      return addRepository(owner, name);
     },
     onSuccess: () => {
       setValue("");

@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router";
 
 import {
-  get,
+  getQueue,
   githubUrl,
   openInBrowser,
   since,
@@ -117,10 +117,7 @@ export function Component() {
   const { data, error, isPending } = useQuery({
     queryKey: ["pulls", repository?.owner, repository?.name],
     enabled: Boolean(repository) && !repository?.syncing,
-    queryFn: () =>
-      get<Standing[]>(
-        `/api/repositories/${repository!.owner}/${repository!.name}/pulls`,
-      ),
+    queryFn: () => getQueue(repository!.owner, repository!.name),
   });
 
   // Longest wait first within each group.

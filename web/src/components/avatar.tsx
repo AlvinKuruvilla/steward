@@ -1,19 +1,15 @@
 /**
  * An account's face: an author, or the owner standing in for a repository.
  *
- * Resolved by the API rather than by guessing a URL: `github.com/<login>.png`
- * covers people and not GitHub Apps, whose login carries a `[bot]` suffix that
- * belongs to no account -- and `github-actions` has no user page at all.
- * Initials when the account is gone or the lookup fails.
- *
- * The API answers with the URL rather than redirecting to it: an <img> request
- * cannot carry the backend's token, so the lookup goes through `get` and the
- * <img> points at GitHub's CDN directly.
+ * The URL is looked up rather than guessed: `github.com/<login>.png` covers
+ * people and not GitHub Apps, whose login carries a `[bot]` suffix that belongs
+ * to no account -- and `github-actions` has no user page at all. Initials when
+ * the account is gone or the lookup fails.
  */
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { get } from "@/api";
+import { getAvatar } from "@/api";
 
 export function Avatar({
   login,
@@ -25,12 +21,11 @@ export function Avatar({
   const [broken, setBroken] = useState(false);
   const avatar = useQuery({
     queryKey: ["avatar", login],
-    queryFn: () =>
-      get<{ url: string }>(`/api/avatars/${encodeURIComponent(login!)}`),
+    queryFn: () => getAvatar(login!),
     enabled: login !== null,
-    // An avatar moves rarely, and the API caches it for the life of the
-    // process anyway.
+    // An avatar rarely changes, so one lookup lasts until the app closes.
     staleTime: Infinity,
+    gcTime: Infinity,
     retry: false,
   });
 
@@ -48,7 +43,7 @@ export function Avatar({
 
   return (
     <img
-      src={avatar.data.url}
+      src={avatar.data}
       alt=""
       width={size}
       height={size}

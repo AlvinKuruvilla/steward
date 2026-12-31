@@ -62,10 +62,10 @@ just serve          # the API alone on 127.0.0.1:8000, token `dev`, for curl
 just graphql        # regenerate src/steward/github_api from queries/
 ```
 
-The window is a Tauri shell (`src-tauri/`) around the interface (`web/`). It
-starts the Python backend as a child process on a loopback port the kernel
-picks, with a token made fresh at each launch that every request must carry;
-`src-tauri/src/main.rs` has the handshake.
+The app is a Tauri window (`src-tauri/`) around the interface (`web/`). The
+interface calls the commands in `src-tauri/src/main.rs`, which use the crates in
+`crates/`. The Python backend in `src/steward` is what those crates were ported
+from. The app does not use it.
 
 Tests replay a recorded GitHub response through `httpx.MockTransport`, so they
 need no network and no token. Each one gets its own database file, so
