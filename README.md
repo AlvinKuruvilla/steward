@@ -85,6 +85,8 @@ need no network and no token. Each one gets its own database file, so
   design.
 - [`docs/design/0004-event-log.md`](docs/design/0004-event-log.md) — why the event
   log reads REST, keeps only normalized events, and uses one flat event type.
+- [`docs/design/0005-rust-crates.md`](docs/design/0005-rust-crates.md) — the crates
+  of the Rust port, and what keeps two of them offline.
 
 ## License
 
