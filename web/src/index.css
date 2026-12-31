@@ -3,7 +3,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import "./styles/variants.css";
 
 /* Dark mode is an attribute, not a media query, so the interface can be
    switched without lying about what the system prefers. main.tsx sets it from
