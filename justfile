@@ -15,6 +15,10 @@ default:
 dev:
     GITHUB_TOKEN={{github_token}} web/node_modules/.bin/tauri dev
 
+# The GPUI trial: `just window precogly/precogly#107`, with `--dark` for the dark theme.
+window *args:
+    GITHUB_TOKEN={{github_token}} cargo run --manifest-path window/Cargo.toml -- {{args}}
+
 # A SQLite shell on the development database, for reading the log directly.
 db:
     sqlite3 {{data_dir}}/steward.db
@@ -33,7 +37,9 @@ check:
     cd web && pnpm exec tsc --noEmit -p tsconfig.app.json
     cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
     cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+    cd window && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 fix:
     cargo fmt
     cd src-tauri && cargo fmt
+    cd window && cargo fmt
