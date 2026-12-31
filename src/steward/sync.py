@@ -10,10 +10,18 @@ import asyncio
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 from githubkit import GitHub
+from githubkit.exception import GitHubException, RequestError
+from githubkit.retry import (
+    RETRY_RATE_LIMIT,
+    RETRY_SERVER_ERROR,
+    RetryChainDecision,
+    RetryOption,
+)
 from githubkit.throttling import LocalThrottler
 
 from steward import fetch, store
@@ -21,6 +29,29 @@ from steward.holds import Replied
 from steward.migrate import connect
 from steward.model import Event
 from steward.state import FINISHED, current
+
+# The longest silence allowed on a connection, in seconds. githubkit sets no
+# limit, so a sync would hang on a connection that died without closing, as one
+# can when the computer sleeps. GitHub ends a request itself after 10 seconds.
+# https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api
+TIMEOUT = 30
+
+
+def _retry_lost_connection(err: GitHubException, retries: int) -> RetryOption:
+    """Retry a request that got no complete answer, up to three times.
+
+    A sync only reads, so sending a request twice changes nothing on GitHub.
+    """
+    lost = isinstance(err, RequestError) and isinstance(err.exc, httpx.TransportError)
+    if lost and retries < 3:
+        # 1, 4 and 9 seconds, the waits githubkit uses after a server error.
+        return RetryOption(True, timedelta(seconds=(retries + 1) ** 2))
+    return RetryOption(False)
+
+
+# A first sync of a large repository runs for hours. An error from any one
+# request ends it, and githubkit's own rules do not retry a lost connection.
+RETRY = RetryChainDecision(RETRY_RATE_LIMIT, RETRY_SERVER_ERROR, _retry_lost_connection)
 
 
 @dataclass
@@ -67,7 +98,12 @@ async def run(owner: str, name: str, *, token: str, database: Path) -> Progress:
         (owner, name), Progress(owner=owner, name=name, started_at=datetime.now(UTC))
     )
     try:
-        async with GitHub(token, throttler=LocalThrottler(fetch.CONCURRENCY)) as gh:
+        async with GitHub(
+            token,
+            throttler=LocalThrottler(fetch.CONCURRENCY),
+            timeout=TIMEOUT,
+            auto_retry=RETRY,
+        ) as gh:
             repository = await gh.rest.repos.async_get(owner=owner, repo=name)
             # closing(), not the connection's own `with`: on sqlite3 that
             # commits and leaves the connection open.
