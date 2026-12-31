@@ -2,7 +2,9 @@
 
 Status: accepted, 2026-12-30.
 
-As of 2026-12-30 neither these crates nor the CI check is written.
+As of 2026-12-30 `steward-core` has the event model. CI checks that it builds
+without the standard library. `steward-store` and `steward` are not written.
+`src-tauri` does not use `steward-core` yet.
 
 Steward's Python backend is being ported to Rust. The state rules and the database
 each get a crate without an HTTP client, for the boundary in

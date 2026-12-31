@@ -67,9 +67,11 @@ this is a trust boundary like any other.
 
 A principle nobody can fail is a preference. These break the build unless noted.
 
-As of 2026-12-30 the Rust crates in [`0005`](0005-rust-crates.md) are not written
-yet. Of the checks below, only the `ATTACH` authorizer exists, in the Python backend
-that those crates will replace.
+As of 2026-12-30 two of the checks below exist. CI builds `steward-core` without the
+standard library, but the crate holds only the event model so far. The `ATTACH`
+authorizer is in the Python backend, which still derives every state.
+`steward-store` and `steward`, the other new crates in
+[`0005`](0005-rust-crates.md), are not written.
 
 **Crate boundary.** `steward-core` derives every state. It is built without Rust's
 standard library, so code in it that opens a socket does not compile.
