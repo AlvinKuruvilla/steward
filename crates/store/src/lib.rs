@@ -9,11 +9,23 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use jiff::Timestamp;
 use rusqlite::Connection;
 use rusqlite::ffi::SQLITE_ATTACH;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::types::Type;
+use rusqlite::{Row, RowIndex};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 
+mod events;
+mod holds;
 mod migrate;
+mod repositories;
+
+pub use events::Written;
+pub use repositories::{Repository, RepositoryId};
 
 /// How long a write waits for another writer before it fails with "database is
 /// locked".
@@ -52,6 +64,12 @@ pub enum Error {
     )]
     UnknownMigration { version: u32 },
 
+    #[error("cannot read event {source_id}: {source}")]
+    Event {
+        source_id: String,
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+
     #[error("the database refused a query: {0}")]
     Query(#[from] rusqlite::Error),
 }
@@ -59,7 +77,6 @@ pub enum Error {
 /// A connection to a database whose schema is up to date.
 #[derive(Debug)]
 pub struct Store {
-    #[cfg_attr(not(test), expect(dead_code, reason = "no query is written yet"))]
     conn: Connection,
 }
 
@@ -111,6 +128,37 @@ fn connect(path: &Path) -> rusqlite::Result<Connection> {
         _ => Authorization::Allow,
     }))?;
     Ok(conn)
+}
+
+// Times are stored as text such as `2026-09-23T14:05:00Z`, which is how
+// `Timestamp` writes a whole second.
+
+fn timestamp(row: &Row<'_>, column: &str) -> rusqlite::Result<Timestamp> {
+    parse_timestamp(row, column, &row.get::<_, String>(column)?)
+}
+
+fn optional_timestamp(row: &Row<'_>, column: &str) -> rusqlite::Result<Option<Timestamp>> {
+    row.get::<_, Option<String>>(column)?
+        .map(|text| parse_timestamp(row, column, &text))
+        .transpose()
+}
+
+fn parse_timestamp(row: &Row<'_>, column: &str, text: &str) -> rusqlite::Result<Timestamp> {
+    let index = column.idx(row.as_ref())?;
+    text.parse()
+        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(err)))
+}
+
+/// The name that serde gives a variant without fields.
+fn text(variant: &impl Serialize) -> String {
+    match serde_json::to_value(variant) {
+        Ok(Value::String(name)) => name,
+        other => unreachable!("a variant without fields is a string, got {other:?}"),
+    }
+}
+
+fn from_text<T: DeserializeOwned>(name: String) -> serde_json::Result<T> {
+    serde_json::from_value(Value::String(name))
 }
 
 #[cfg(test)]
