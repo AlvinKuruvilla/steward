@@ -1,8 +1,8 @@
 //! Applies the schema's migrations, forward only.
 //!
 //! The database records each one it has applied in `schema_migrations`, with a
-//! checksum of its SQL. The Python backend reads and writes the same records, so this
-//! crate and the Python backend can each open a database the other has migrated.
+//! checksum of its SQL. A database is refused if a recorded checksum differs from
+//! that of the migration's SQL.
 
 use rusqlite::{Connection, TransactionBehavior};
 use sha2::{Digest, Sha256};
@@ -21,17 +21,17 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
         name: "events",
-        sql: include_str!("../../../src/steward/migrations/0001_events.sql"),
+        sql: include_str!("../migrations/0001_events.sql"),
     },
     Migration {
         version: 2,
         name: "maintainers",
-        sql: include_str!("../../../src/steward/migrations/0002_maintainers.sql"),
+        sql: include_str!("../migrations/0002_maintainers.sql"),
     },
     Migration {
         version: 3,
         name: "holds",
-        sql: include_str!("../../../src/steward/migrations/0003_holds.sql"),
+        sql: include_str!("../migrations/0003_holds.sql"),
     },
 ];
 
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn every_migration_file_is_listed() {
-        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/steward/migrations");
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
         let files: BTreeSet<String> = fs::read_dir(directory)
             .expect("the migrations")
             .map(|entry| {
@@ -142,9 +142,9 @@ mod tests {
     }
 
     #[test]
-    fn the_checksums_are_the_ones_python_recorded() {
-        // From the `schema_migrations` of a database that Python migrated. If one
-        // changes, no existing database opens.
+    fn the_checksums_are_the_ones_databases_have_recorded() {
+        // From the `schema_migrations` of an existing database. If one changes, no
+        // existing database opens.
         let recorded = [
             "cc7eb059b51f3f93acdbe062bd4ce7794a44ef7d1aac5a520db451d135b50608",
             "3085072fddeb4845d45cdfbe000578dc94c6a065b3d04b3ad36464c993462f00",

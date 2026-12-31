@@ -55,7 +55,7 @@ pub enum IssueStateReason {
 /// What an event happened to.
 ///
 /// The stored names are the ones the `subject_type` column accepts, in
-/// `src/steward/migrations/0001_events.sql`.
+/// `crates/store/migrations/0001_events.sql`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubjectType {

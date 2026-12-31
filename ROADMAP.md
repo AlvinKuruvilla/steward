@@ -15,8 +15,8 @@ can be re-measured.
 | decision | choice | note |
 |---|---|---|
 | V1 surface | pull requests | Chosen over issues-first. The consequence is in *Validation* below. |
-| Backend | Python | Start here; swap the engine for something faster if a profile demands it. |
-| GitHub API | REST, via `githubkit` | GraphQL was built and removed. REST names the team on a review request, which GraphQL nulls; it costs `willCloseTarget` and an id on cross-references. |
+| Backend | Rust | See [`docs/design/0005-rust-crates.md`](docs/design/0005-rust-crates.md). |
+| GitHub API | REST, via `octocrab` | GraphQL is used only for tags and reactions. REST names the team on a review request, which GraphQL nulls; it costs `willCloseTarget` and an id on cross-references. |
 | Store | SQLite | Replaced PostgreSQL on 2026-09-23. See *Why SQLite and a desktop app*. |
 | Deployment | desktop app, Tauri | One installer. No CLI and no browser build: syncing, the raw event stream and the debug log live in the app. |
 | LLM policy | hard architectural boundary | [`docs/design/0001-llm-boundary.md`](docs/design/0001-llm-boundary.md) |
@@ -40,7 +40,7 @@ What Postgres enforced and SQLite cannot is the role boundary in
 [`0001`](docs/design/0001-llm-boundary.md): the engine's login held no grant on
 the enrichment schema. That boundary already had a hole, since the process
 serving the engine also held the migration credential. It now rests on a process
-boundary and the import contract, and `0001` says so.
+boundary and the crate boundary, and `0001` says so.
 
 The invariant carries over unchanged:
 

@@ -6,9 +6,8 @@ use serde::Deserialize;
 use steward_core::model::{Actor, ActorType};
 use steward_core::policy::{Holder, Policy, parse};
 
-/// Rule files, and the policies Python reads from each.
-/// `tests/test_shared_policy.py` checks Python against the same file.
-const CASES: &str = include_str!("../../../tests/data/policy_cases.json");
+/// Rule files, and the policies expected from each.
+const CASES: &str = include_str!("data/policy_cases.json");
 
 #[derive(Deserialize)]
 struct Case {
@@ -26,7 +25,7 @@ struct Expected {
 }
 
 #[test]
-fn a_rule_file_reads_as_the_shared_case() {
+fn a_rule_file_reads_as_its_case_expects() {
     let cases: Vec<Case> = serde_json::from_str(CASES).expect("the cases");
     assert!(!cases.is_empty());
     for Case {

@@ -2,13 +2,8 @@
 
 Status: accepted, 2026-12-30.
 
-As of 2026-12-30 `steward-core`, `steward-store` and `steward` are written. CI checks
-that `steward-core` builds without the standard library.
-`src-tauri` uses `steward` and `steward-store`.
-
-Steward's Python backend is being ported to Rust. The state rules and the database
-each get a crate without an HTTP client, for the boundary in
-[`0001`](0001-llm-boundary.md). Enrichment, when it is built, gets its own crate
+The state rules and the database each get a crate without an HTTP client, for the
+boundary in [`0001`](0001-llm-boundary.md). Enrichment, when it is built, gets its own crate
 too, and so does the window. All other separation is by module.
 
 ## The crates
@@ -40,7 +35,7 @@ screens.
 `normalize` is in `steward` because it reads GitHub's response types. The core
 takes its own types: `Event`, `Tag`, `Reaction` and maintainers' logins.
 
-`views` holds what `api.py` computes for a screen: a pull request's standing, its
+`views` works out what a screen shows: a pull request's standing, its
 intervals and its hold. Tauri commands and GPUI screens both call it, so the two
 windows show the same answers.
 
@@ -57,9 +52,7 @@ dependencies too, so one that needs the standard library fails the build.
 A probe crate with `jiff`, `serde`, `serde_json` and `toml` passed that check. With
 `extern crate std` added, the probe still compiled for macOS but failed the check.
 
-In Python, `policy` reads a file and `holds` matches a regular expression. In the
-core, `policy` parses text that `steward` has read, and `holds` parses a tag name
-by hand.
+`policy` parses text that `steward` has read, and `holds` parses a tag name by hand.
 
 ## Enrichment
 

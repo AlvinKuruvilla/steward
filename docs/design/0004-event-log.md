@@ -33,11 +33,9 @@ of 5,000 an hour, where GraphQL read 25 pull requests for 1 rate-limit point. A
 first read of 10,000 pull requests takes about two hours instead of minutes.
 
 GraphQL is still used where REST has no good answer. REST lists tags without
-dates, so `fetch.tags` uses GraphQL. `fetch.reactions` uses it too, because one
+dates, so `GitHub::tags` uses GraphQL. `GitHub::reactions` uses it too, because one
 query returns the reactions on a pull request's description, comments and
-reviews, where REST needs separate requests. Both go through a client that
-`just graphql` generates from `queries/`. GitHub's schema is downloaded for each
-run and not committed.
+reviews, where REST needs separate requests. Their queries are in `queries/`.
 
 ## Normalized events only
 
@@ -49,7 +47,7 @@ That argument was priced when ingestion used GraphQL: about 400 of an hour's
 5,000 points for a 10,000-pull-request repository. Over REST the same re-sync is
 at least 10,000 requests, or about two hours. The decision has not been priced
 again since. Re-syncing a small repository is still cheap: when precogly had 259
-pull requests, `fetch.events` read them in 28 seconds over REST.
+pull requests, a sync read them in 28 seconds over REST.
 
 Single-tier accepts two limits:
 
@@ -57,32 +55,28 @@ Single-tier accepts two limits:
   place, such as a review's state when it is dismissed. The dismissal event
   records the earlier state, but an object with no such event is lost.
 - **Nothing checks the normalizer afterwards.** `events` is written and not
-  derived, so an event mapped wrong is stored wrong. `validate_payload` checks
-  each payload's shape before it is stored. An event type the normalizer does not
-  know raises.
+  derived, so an event mapped wrong is stored wrong. The compiler checks only that
+  a payload has its kind's shape. An event type the normalizer does not know
+  fails the sync.
 
 Adding a field to an existing kind needs the database rebuilt, because rows are
 immutable and a re-sync skips the ones already stored.
 
 ## One flat `Event`
 
-`Event` has a `kind` and a `payload`, and `PAYLOAD_FOR` says which payload shape
-each kind may carry. The alternative, one frozen dataclass per kind, was
-prototyped with and without pydantic and rejected; the reason was not recorded.
+`Event` holds what every kind has: a subject, a time, an actor and a source id. Its
+`kind` is an `EventKind`, an enum whose variants carry the payload. 13 of the 19
+kinds can carry one.
 
-The flat type has two costs:
-
-- **Narrowing by hand.** mypy cannot read `PAYLOAD_FOR`, so a branch on
-  `ev.kind is EventKind.REVIEW` must also check `isinstance(ev.payload,
-  ReviewPayload)` before reading its state. 13 of the 19 kinds can carry a
-  payload.
-- **Mismatches type-check.** `Event(kind=MERGED, payload=LabelPayload("bug"))` is
-  accepted by mypy. `validate_payload` rejects it at run time, before the
-  normalizer constructs the event.
+- **In code**, a payload's typed fields are reached by matching its variant, so a
+  branch cannot read another kind's. A kind with the wrong payload does not
+  compile.
+- **In the database**, `kind` and `payload` are separate columns, so a row can hold
+  a mismatch. `EventKind::decode` refuses a missing field, a field of the wrong
+  type, and any payload on a kind that carries none. It ignores extra fields.
 
 ## When to revisit
 
 - **Two tiers**: if fields are added to the model often enough that rebuilding
   large repositories hurts.
 - **GraphQL for timelines**: if it starts returning the team on a review request.
-- **One type per kind**: if a fold branch ships with the wrong payload check.

@@ -1,24 +1,7 @@
-# Byte-compiled / optimized
-__pycache__/
-*.py[cod]
-
-# Environments
-.venv/
 .env
-
-# Build artifacts
-build/
-dist/
-*.egg-info/
 
 /target/
 
-# Tooling caches
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.coverage
-htmlcov/
 tmp
 
 # Working notes, deliberately not published.
@@ -29,6 +12,3 @@ docs/audit/
 web/node_modules/
 web/dist/
 web/@/
-
-# Built interface, copied in by the Dockerfile.
-src/steward/web/

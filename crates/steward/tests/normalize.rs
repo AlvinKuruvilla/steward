@@ -12,7 +12,7 @@ use steward::github::normalize::{NormalizeError, PullRequest, events};
 use steward_core::model::{Actor, ActorType, Event, EventKind, ReviewState};
 
 /// GitHub's responses for some of precogly's pull requests.
-const RESPONSES: &str = include_str!("../../../tests/data/precogly_rest_timeline.json");
+const RESPONSES: &str = include_str!("data/precogly_rest_timeline.json");
 
 #[derive(Deserialize)]
 struct Responses {
@@ -21,7 +21,7 @@ struct Responses {
 }
 
 #[test]
-fn the_recorded_responses_become_pythons_events() {
+fn the_recorded_responses_become_the_recorded_events() {
     let Responses {
         pulls,
         mut timelines,
