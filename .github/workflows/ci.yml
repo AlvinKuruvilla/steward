@@ -21,3 +21,25 @@ jobs:
       # Each test makes its own SQLite file, so nothing has to be running first.
       - run: uv run pytest
       - run: uv run pip-audit
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          # The major version used in local development.
+          version: 9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      # Two Dependabot updates can merge without a conflict and still leave a
+      # lockfile that `pnpm install` rejects.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
