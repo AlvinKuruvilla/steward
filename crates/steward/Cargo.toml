@@ -17,6 +17,7 @@ steward-core = { version = "0.1.0", path = "../core" }
 steward-store = { version = "0.1.0", path = "../store" }
 thiserror = "2.0.28"
 tokio = { version = "1.55.1", default-features = false, features = ["rt", "time"] }
+url = "2.5.9"
 
 [dev-dependencies]
 tempfile = "3.27.0"

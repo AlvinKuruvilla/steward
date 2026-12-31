@@ -1,5 +1,6 @@
 //! Tests of fetching and syncing from GitHub, against a local server in its place.
 
+mod conversation;
 mod fetch;
 mod server;
 mod sync;

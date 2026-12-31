@@ -10,6 +10,7 @@ use tokio::net::{TcpListener, TcpStream};
 pub struct Received {
     /// The path and query.
     pub url: String,
+    pub accept: String,
     pub body: Value,
 }
 
@@ -52,6 +53,7 @@ pub async fn serve(reply: impl Fn(&Received, usize) -> Reply + Send + 'static) -
 
 async fn receive(stream: &mut BufReader<TcpStream>) -> Received {
     let mut url = String::new();
+    let mut accept = String::new();
     let mut length = 0;
     loop {
         let mut line = String::new();
@@ -61,6 +63,8 @@ async fn receive(stream: &mut BufReader<TcpStream>) -> Received {
             url = line.split(' ').nth(1).expect("a path").to_owned();
         } else if let Some(value) = line.strip_prefix("content-length:") {
             length = value.trim().parse().expect("a length");
+        } else if let Some(value) = line.strip_prefix("accept:") {
+            value.trim().clone_into(&mut accept);
         } else if line.is_empty() {
             break;
         }
@@ -69,6 +73,7 @@ async fn receive(stream: &mut BufReader<TcpStream>) -> Received {
     stream.read_exact(&mut body).await.expect("a body");
     Received {
         url,
+        accept,
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
     }
 }

@@ -335,17 +335,12 @@ fn event(number: u64, item: Item) -> Event {
             created_at,
             source: Source { issue },
         } => {
-            let (source_type, name) = match issue.pull_request {
-                Some(_) => (SubjectType::PullRequest, "pull_request"),
-                None => (SubjectType::Issue, "issue"),
+            let source_type = match issue.pull_request {
+                Some(_) => SubjectType::PullRequest,
+                None => SubjectType::Issue,
             };
             let source_number = issue.number;
-            // GitHub gives this event no id. The key is built from the event's own
-            // fields and not from its position, so a second sync builds the same one.
-            let node_id = format!(
-                "xref:{number}:{name}:{source_number}:{}",
-                key_time(created_at)
-            );
+            let node_id = cross_reference_id(number, source_type, source_number, created_at);
             (
                 Change {
                     node_id,
@@ -438,6 +433,28 @@ fn asked(user: Option<User>, team: Option<Team>) -> Option<Actor> {
     })
 }
 
+/// The `source_id` of a `CrossReferenced` event on pull request `number`.
+///
+/// GitHub gives the event no id. This one is built from the event's own fields and not
+/// from its position, so a second sync builds the same one.
+pub(super) fn cross_reference_id(
+    number: u64,
+    source_type: SubjectType,
+    source_number: u64,
+    at: Timestamp,
+) -> String {
+    let name = match source_type {
+        SubjectType::PullRequest => "pull_request",
+        SubjectType::Issue => "issue",
+    };
+    format!("xref:{number}:{name}:{source_number}:{}", key_time(at))
+}
+
+/// The `source_id` of a pull request's `Opened` event.
+pub(super) fn opened_id(number: u64) -> String {
+    format!("pr:{number}:opened")
+}
+
 /// A time as it is written in a `source_id`.
 ///
 /// The offset is `+00:00` and not `Z`, because the logs that exist have it. A
@@ -478,7 +495,7 @@ fn opened(pull: &PullRequest, events: &[Event]) -> Result<Event, NormalizeError>
             draft,
         },
         occurred_at: pull.created_at,
-        source_id: format!("pr:{}:opened", pull.number),
+        source_id: opened_id(pull.number),
         actor: pull.user.clone().map(Actor::from),
     })
 }
