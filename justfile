@@ -53,9 +53,11 @@ check:
     uv run mypy tests
     uv run pytest -q
     cd web && pnpm exec tsc --noEmit -p tsconfig.app.json
+    cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
     cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 fix:
     uv run ruff format src tests
     uv run ruff check --fix src tests
+    cargo fmt
     cd src-tauri && cargo fmt

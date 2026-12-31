@@ -11,6 +11,8 @@ build/
 dist/
 *.egg-info/
 
+/target/
+
 # Tooling caches
 .pytest_cache/
 .ruff_cache/
