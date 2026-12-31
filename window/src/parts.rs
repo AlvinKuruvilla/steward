@@ -1,14 +1,16 @@
-//! The page's small elements: rows, icons, buttons, links, rendered comment text, state
-//! marks and label chips.
+//! The small elements the screens share: rows, icons, buttons, tooltips, links, avatars,
+//! rendered comment text, state marks and label chips.
 
 use gpui_kit::base::TextView;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClickEvent, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, px, relative, svg,
+    AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, FontWeight, Hsla, SharedString,
+    Stateful, Window, div, img, px, relative, svg,
 };
 use steward_core::state::{BlockedOn, Derivation, WorkflowState};
 
-use crate::look::{Look, MONO};
+use crate::answers::Answers;
+use crate::look::{Look, MONO, SANS};
 
 pub fn row() -> Div {
     div().flex().items_center()
@@ -39,6 +41,85 @@ pub fn button(id: &'static str, look: &Look) -> Stateful<Div> {
         .hover(move |style| style.bg(look.muted).text_color(look.foreground))
 }
 
+/// A square button with only an icon, which `hint` explains.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    name: &str,
+    hint: impl Into<SharedString> + 'static,
+    look: &Look,
+) -> Stateful<Div> {
+    let muted = look.muted;
+    row()
+        .id(id)
+        .flex_none()
+        .size(px(28.))
+        .justify_center()
+        .rounded(px(8.))
+        .hover(move |style| style.bg(muted))
+        .tooltip(tooltip(hint))
+        .child(icon(name, 16., look.muted_foreground))
+}
+
+struct Hint(SharedString);
+
+impl Render for Hint {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = cx.global::<Look>();
+        div()
+            .max_w(px(320.))
+            .rounded(px(8.))
+            .bg(look.foreground)
+            .px(px(12.))
+            .py(px(6.))
+            .font_family(SANS)
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(look.background)
+            .child(self.0.clone())
+    }
+}
+
+/// What `.tooltip` takes, to show a line of text.
+pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Hint(text.clone())).into()
+}
+
+/// An account's picture, or its initial while there is none.
+pub fn avatar(login: Option<&str>, size: f32, look: &Look, cx: &App) -> AnyElement {
+    let look = *look;
+    let initial: SharedString = login
+        .and_then(|login| login.chars().next())
+        .unwrap_or('?')
+        .to_uppercase()
+        .to_string()
+        .into();
+    let without = move || {
+        row()
+            .flex_none()
+            .justify_center()
+            .size(px(size))
+            .rounded_full()
+            .bg(look.muted)
+            .text_size(px(9.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(look.muted_foreground)
+            .child(initial.clone())
+            .into_any_element()
+    };
+    let answers = Answers::of(cx);
+    match login.and_then(|login| answers.read(cx).avatar(login)) {
+        Some(url) => img(url.clone())
+            .flex_none()
+            .size(px(size))
+            .rounded_full()
+            .with_fallback(without.clone())
+            .with_loading(without)
+            .into_any_element(),
+        None => without(),
+    }
+}
+
 pub fn opens(url: String) -> impl Fn(&ClickEvent, &mut Window, &mut App) {
     move |_, _, cx| follow(&url, cx)
 }
@@ -47,7 +128,7 @@ pub fn opens(url: String) -> impl Fn(&ClickEvent, &mut Window, &mut App) {
 ///
 /// Links in comments come from strangers. macOS starts any app that has registered a
 /// link's scheme, so no other scheme is passed on.
-fn follow(url: &str, cx: &App) {
+pub fn follow(url: &str, cx: &App) {
     if ["https://", "http://", "mailto:"]
         .iter()
         .any(|scheme| url.starts_with(scheme))
@@ -73,11 +154,12 @@ pub fn written(id: String, html: &str, look: &Look) -> impl IntoElement + use<> 
 ///
 /// "by rule" or "no evidence" takes the holder's place when no event names one.
 pub fn state_mark(
+    id: impl Into<ElementId>,
     state: WorkflowState,
     blocked_on: BlockedOn,
     derivation: Derivation,
     look: &Look,
-) -> impl IntoElement + use<> {
+) -> impl IntoElement {
     let (word, tone) = match state {
         WorkflowState::Draft => ("draft", look.draft),
         WorkflowState::Untriaged => ("untriaged", look.draft),
@@ -97,11 +179,18 @@ pub fn state_mark(
         (Derivation::Event, BlockedOn::Nobody) => "nobody",
         (Derivation::Event, BlockedOn::Unknown) => "unknown",
     };
+    let because = match derivation {
+        Derivation::Event => "Derived from GitHub events alone.",
+        Derivation::Policy => "Needed a rule from steward.toml.",
+        Derivation::Unknown => "No event and no rule says who holds this.",
+    };
     div()
+        .id(id)
         .flex()
         .flex_none()
         .items_baseline()
         .gap(px(8.))
+        .tooltip(tooltip(because))
         .child(
             div()
                 .font_family(MONO)

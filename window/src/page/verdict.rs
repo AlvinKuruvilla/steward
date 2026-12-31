@@ -48,6 +48,7 @@ pub fn verdict(standing: &Standing, look: &Look) -> impl IntoElement + use<> {
                         .child(div().text_color(look.muted_foreground).child(spent)),
                 )
                 .child(state_mark(
+                    "verdict",
                     standing.state,
                     standing.blocked_on,
                     standing.derivation,

@@ -13,7 +13,7 @@ use steward::views::{Episode, Moment};
 use super::Page;
 use crate::events::{Entry, first_words, says, since};
 use crate::look::{Look, MONO};
-use crate::parts::{icon, link, row, state_mark, written};
+use crate::parts::{avatar, icon, link, row, state_mark, written};
 
 impl Page {
     pub(super) fn timeline(&self, look: &Look, cx: &mut Context<Self>) -> impl IntoElement {
@@ -29,7 +29,7 @@ impl Page {
             .enumerate()
             .map(|(index, entry)| match entry {
                 Entry::Episode(episode) => {
-                    state_change(&self.pull.episodes[*episode], look).into_any_element()
+                    state_change(*episode, &self.pull.episodes[*episode], look).into_any_element()
                 }
                 Entry::Run(run) => self.line(index, run, look, cx).into_any_element(),
             })
@@ -184,7 +184,7 @@ impl Page {
             heading.into_any_element()
         };
 
-        let repository = format!("{}/{}", self.subject.owner, self.subject.name);
+        let repository = self.subject.repository.to_string();
         let body: Vec<AnyElement> = if opens && open {
             run.iter()
                 .filter_map(|event| self.body(event, conversation, look, cx))
@@ -193,7 +193,7 @@ impl Page {
             Vec::new()
         };
         let (padding, size, colour, mark) = if spoken {
-            let avatar = self.avatar(last.actor.as_deref(), 22., look);
+            let avatar = avatar(last.actor.as_deref(), 22., look, cx);
             (10., 14., look.foreground, avatar)
         } else {
             let mark = icon(event_icon(last.kind), 14., look.muted_foreground);
@@ -281,7 +281,7 @@ impl Page {
                         .iter()
                         .filter_map(|event| event.payload.get("oid")?.as_str())
                         .map(|oid| {
-                            let url = self.subject.url(&format!("commit/{oid}"));
+                            let url = self.subject.repository.url(&format!("commit/{oid}"));
                             link(oid.to_owned().into(), url)
                                 .ml(px(8.))
                                 .font_family(MONO)
@@ -500,7 +500,7 @@ fn event_icon(kind: &str) -> &'static str {
     }
 }
 
-fn state_change(episode: &Episode, look: &Look) -> impl IntoElement + use<> {
+fn state_change(id: usize, episode: &Episode, look: &Look) -> impl IntoElement + use<> {
     let spent = match episode.end {
         Some(end) => format!("for {}", since(episode.start, Some(end))),
         None => format!("{} so far", since(episode.start, None)),
@@ -518,6 +518,7 @@ fn state_change(episode: &Episode, look: &Look) -> impl IntoElement + use<> {
                 .child(div().size(px(8.)).rounded_full().bg(look.foreground)),
         )
         .child(state_mark(
+            ("state", id),
             episode.state,
             episode.blocked_on,
             episode.derivation,

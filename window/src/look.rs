@@ -29,6 +29,11 @@ pub struct Look {
     /// `background` in the dark theme only.
     pub button_border: Hsla,
     pub button: Hsla,
+    /// The border of a text box, and the ring around it while it has the keyboard.
+    pub input: Hsla,
+    pub ring: Hsla,
+    /// Marks the row the keyboard is on.
+    pub accent: Hsla,
     pub selection: Hsla,
     pub open: Hsla,
     pub merged: Hsla,
@@ -59,6 +64,9 @@ impl Look {
             border: solid(0xd9d9e0),
             button_border: solid(0xd9d9e0),
             button: solid(0xfcfcfd),
+            input: solid(0xcdced6),
+            ring: solid(0xb9bbc6),
+            accent: translucent(0x00002d17),
             selection: translucent(0x0009321f),
             open: solid(0x1a7f37),
             merged: solid(0x8250df),
@@ -79,6 +87,9 @@ impl Look {
             border: solid(0x363a3f),
             button_border: solid(0x43484e),
             button: solid(0x43484e).opacity(0.3),
+            input: solid(0x43484e),
+            ring: solid(0x5a6169),
+            accent: translucent(0xd3edf81d),
             selection: translucent(0xd9edfe25),
             open: solid(0x3fb950),
             merged: solid(0xab7df8),
@@ -88,8 +99,8 @@ impl Look {
         }
     }
 
-    /// Loads Geist, and sets the colours for every screen and for text people wrote.
-    pub fn install(dark: bool, cx: &mut App) {
+    /// Loads Geist.
+    pub fn load_fonts(cx: &App) {
         cx.text_system()
             .add_fonts(vec![
                 Cow::Borrowed(include_bytes!("../fonts/Geist-Regular.ttf")),
@@ -101,7 +112,10 @@ impl Look {
                 Cow::Borrowed(include_bytes!("../fonts/GeistMono-Regular.ttf")),
             ])
             .expect("the bundled fonts are valid");
+    }
 
+    /// Sets the colours for every screen and for text people wrote.
+    pub fn apply(dark: bool, cx: &mut App) {
         let look = if dark { Self::dark() } else { Self::light() };
         cx.set_global(look);
 
@@ -114,10 +128,12 @@ impl Look {
         theme.tokens.typography.sans = SANS.into();
         theme.tokens.typography.mono = MONO.into();
         theme.tokens.colors.background = look.background;
+        theme.tokens.colors.primary = look.foreground;
         theme.tokens.colors.foreground = look.foreground;
         theme.tokens.colors.muted_foreground = look.muted_foreground;
         theme.tokens.colors.border = look.border;
         theme.tokens.colors.selection = look.selection;
+        cx.refresh_windows();
     }
 
     /// How text people wrote is set: `.written` in the stylesheet.

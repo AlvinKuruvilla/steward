@@ -15,7 +15,8 @@ default:
 dev:
     GITHUB_TOKEN={{github_token}} web/node_modules/.bin/tauri dev
 
-# The GPUI trial: `just window precogly/precogly#107`, with `--dark` for the dark theme.
+# The GPUI trial. It opens on the inbox, or on the pull request in
+# `just window precogly/precogly#107`. `--dark` and `--light` choose the theme.
 window *args:
     GITHUB_TOKEN={{github_token}} cargo run --manifest-path window/Cargo.toml -- {{args}}
 
