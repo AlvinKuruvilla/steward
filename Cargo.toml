@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core"]
+members = ["crates/core", "crates/store"]
 # The desktop shell keeps its own lockfile until it depends on these crates.
 exclude = ["src-tauri"]
 resolver = "3"
