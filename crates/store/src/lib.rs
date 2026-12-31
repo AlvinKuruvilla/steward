@@ -108,6 +108,22 @@ impl Store {
         migrate::apply(&mut conn, migrate::MIGRATIONS)?;
         Ok(Self { conn })
     }
+
+    /// Runs several reads on the database as it is at the first of them.
+    ///
+    /// Without it, a sync could write between two reads. A write inside `read` is
+    /// undone, because the transaction is never committed.
+    ///
+    /// # Errors
+    ///
+    /// If `read` fails, or the transaction cannot start.
+    pub fn snapshot<T, E: From<Error>>(
+        &self,
+        read: impl FnOnce(&Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let _transaction = self.conn.unchecked_transaction().map_err(Error::from)?;
+        read(self)
+    }
 }
 
 fn connect(path: &Path) -> rusqlite::Result<Connection> {

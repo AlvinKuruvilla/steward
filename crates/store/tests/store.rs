@@ -324,3 +324,21 @@ fn replacing_the_reactions_drops_a_removed_one() {
         assert_eq!(db.store.reactions(db.precogly).expect("a read"), reactions);
     }
 }
+
+#[test]
+fn a_snapshot_does_not_see_a_write_made_during_it() {
+    let directory = tempfile::tempdir().expect("a directory");
+    let path = directory.path().join("steward.db");
+    let reader = Store::open(&path).expect("a database");
+    let writer = Store::open(&path).expect("a database");
+    let count = |store: &Store| store.repositories().expect("a read").len();
+    reader
+        .snapshot(|reader| {
+            assert_eq!(count(reader), 0);
+            writer.add_repository("ada", "engine", "R_1")?;
+            assert_eq!(count(reader), 0);
+            Ok::<_, Error>(())
+        })
+        .expect("a snapshot");
+    assert_eq!(count(&reader), 1);
+}
