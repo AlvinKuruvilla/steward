@@ -462,12 +462,19 @@ fn opened(pull: &PullRequest, events: &[Event]) -> Result<Event, NormalizeError>
         .ok_or(NormalizeError::NoDraftFlag {
             number: pull.number,
         })?;
+    // `pull.title` is the current title. The first rename has the title before it.
+    let title = events
+        .iter()
+        .find_map(|event| match &event.kind {
+            EventKind::Renamed { before, .. } => Some(before),
+            _ => None,
+        })
+        .unwrap_or(&pull.title);
     Ok(Event {
         subject_type: SubjectType::PullRequest,
         subject_number: pull.number,
         kind: EventKind::Opened {
-            // The current title, even if the pull request has been renamed.
-            title: pull.title.clone(),
+            title: title.clone(),
             draft,
         },
         occurred_at: pull.created_at,

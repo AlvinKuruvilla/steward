@@ -350,9 +350,9 @@ def _opened(pr: PullRequestSimple, timeline: Iterable[Event]) -> Event:
         source_id=opened_id(pr.number),
         actor=actor,
         actor_type=actor_type,
-        # The title at the moment it opened. Nothing else in the timeline
-        # reports it, and `renamed` carries every change after.
-        payload=OpenedPayload(title=pr.title, draft=_opened_as_draft(pr, timeline)),
+        payload=OpenedPayload(
+            title=_opening_title(pr, timeline), draft=_opened_as_draft(pr, timeline)
+        ),
     )
 
 
@@ -390,6 +390,17 @@ def _unreported_ending(
         actor_type=None,
         payload=None,
     )
+
+
+def _opening_title(pr: PullRequestSimple, timeline: Iterable[Event]) -> str:
+    """The title the pull request was opened with.
+
+    `pr.title` is the current one. The first rename has the title before it.
+    """
+    for event in timeline:
+        if isinstance(event.payload, RenamePayload):
+            return event.payload.before
+    return pr.title
 
 
 def _opened_as_draft(pr: PullRequestSimple, timeline: Iterable[Event]) -> bool:

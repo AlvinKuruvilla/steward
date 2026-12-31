@@ -206,6 +206,22 @@ fn the_first_draft_event_says_how_it_opened() {
 }
 
 #[test]
+fn the_first_rename_says_what_it_was_opened_as() {
+    let rename =
+        |from: &str, to: &str| item("renamed", json!({"rename": {"from": from, "to": to}}));
+    let renames = vec![
+        rename("first", "second"),
+        rename("second", "a pull request"),
+    ];
+    let events = events(&pull(), renames).expect("a timeline Steward can read");
+    assert!(
+        matches!(&events[0].kind, EventKind::Opened { title, .. } if title == "first"),
+        "{:?}",
+        events[0]
+    );
+}
+
+#[test]
 fn an_ending_the_timeline_leaves_out_is_taken_from_the_pull_request() {
     let closed_at = "2026-09-01T12:09:00Z";
     for (merged_at, kind) in [
