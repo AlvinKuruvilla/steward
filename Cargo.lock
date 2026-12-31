@@ -1530,6 +1530,8 @@ dependencies = [
  "serde",
  "serde_json",
  "steward-core",
+ "steward-store",
+ "tempfile",
  "thiserror",
  "tokio",
 ]

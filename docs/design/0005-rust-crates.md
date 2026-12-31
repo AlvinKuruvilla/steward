@@ -3,8 +3,8 @@
 Status: accepted, 2026-12-30.
 
 As of 2026-12-30 `steward-core` and `steward-store` are written. CI checks that
-`steward-core` builds without the standard library. `steward` can read a
-repository from GitHub but does not write one to the database yet.
+`steward-core` builds without the standard library. `steward` can sync a
+repository, and `views` is not written.
 `src-tauri` uses none of these crates yet.
 
 Steward's Python backend is being ported to Rust. The state rules and the database
