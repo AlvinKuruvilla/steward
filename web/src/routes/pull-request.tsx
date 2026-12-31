@@ -4,13 +4,12 @@ import type { ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
 import {
-  get,
+  getConversation,
+  getPullRequest,
   githubUrl,
   since,
   type BlockedOn,
-  type Conversation,
   type Episode,
-  type PullRequest,
   type Standing,
 } from "@/api";
 import { Avatar } from "@/components/avatar";
@@ -34,15 +33,11 @@ export function Component() {
   };
   const { data, error, isPending } = useQuery({
     queryKey: ["pull", owner, name, number],
-    queryFn: () =>
-      get<PullRequest>(`/api/repositories/${owner}/${name}/pulls/${number}`),
+    queryFn: () => getPullRequest(owner, name, Number(number)),
   });
   const conversation = useQuery({
     queryKey: ["conversation", owner, name, number],
-    queryFn: () =>
-      get<Conversation>(
-        `/api/repositories/${owner}/${name}/pulls/${number}/conversation`,
-      ),
+    queryFn: () => getConversation(owner, name, Number(number)),
     // Every answer signs its image URLs afresh, so refetching on focus would
     // reload every image each time the window came forward.
     refetchOnWindowFocus: false,

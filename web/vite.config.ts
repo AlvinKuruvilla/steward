@@ -10,7 +10,7 @@ export default defineConfig({
     alias: { "@": path.resolve(import.meta.dirname, "./src") },
   },
   // `tauri dev` loads the interface from here. The port is fixed because
-  // src-tauri/tauri.conf.json names it and the API's CORS list allows it.
+  // src-tauri/tauri.conf.json names it.
   server: {
     port: 5173,
     strictPort: true,

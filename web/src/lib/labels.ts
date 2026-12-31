@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { get } from "@/api";
+import { getLabelColours } from "@/api";
 
 /**
  * The repository's label colours, name to hex.
@@ -14,9 +14,10 @@ export function useLabels(
 ): Record<string, string> | undefined {
   const { data } = useQuery({
     queryKey: ["labels", owner, name],
+    // Kept until the app closes, because nothing else remembers them.
     staleTime: Infinity,
-    queryFn: () =>
-      get<Record<string, string>>(`/api/repositories/${owner}/${name}/labels`),
+    gcTime: Infinity,
+    queryFn: () => getLabelColours(owner, name),
   });
   return data;
 }
