@@ -7,8 +7,15 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+http = { version = "1.6.0", default-features = false }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "serde"] }
+octocrab = { version = "0.55.7", default-features = false, features = ["default-client", "follow-redirect", "rustls", "rustls-ring", "timeout"] }
 serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }
 serde_json = { version = "1.0.158", default-features = false, features = ["std"] }
 steward-core = { version = "0.1.0", path = "../core" }
 thiserror = "2.0.28"
+tokio = { version = "1.55.1", default-features = false, features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1.55.1", default-features = false, features = ["rt", "macros", "net", "io-util"] }
