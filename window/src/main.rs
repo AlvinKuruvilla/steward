@@ -1,54 +1,81 @@
-//! A trial of GPUI: one pull request's conversation, drawn to match the web interface.
+//! Steward's window, drawn with GPUI to look like the web interface.
 //!
 //! ```text
-//! steward-window [--dark] precogly/precogly#107
+//! steward-window [--dark | --light] [--data <directory>] [precogly/precogly#107]
 //! ```
 //!
-//! It reads the development database in `tmp/data` and asks GitHub for the conversation,
-//! with the token in `GITHUB_TOKEN`. Opening the database applies any pending migrations.
-//! The trial makes no other write to it, and writes nothing to GitHub.
+//! It opens on the inbox, or on the pull request named. A theme given here is used once and
+//! not remembered. The database and `steward.toml` are read from `tmp/data` in the
+//! repository, unless `--data` names another directory.
 
+mod answers;
+mod backend;
 mod events;
+mod holds;
 mod images;
+mod inbox;
 mod look;
 mod page;
 mod parts;
+mod shell;
+mod theme;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use steward::github::GitHub;
-use steward::{rules, views};
 use steward_store::Store;
 
+use crate::answers::Answers;
+use crate::backend::Backend;
 use crate::images::Images;
 use crate::look::Look;
-use crate::page::{Page, Subject};
+use crate::page::Subject;
+use crate::shell::Shell;
 
-fn main() -> anyhow::Result<()> {
-    let mut dark = false;
-    let mut subject = None;
-    for argument in std::env::args().skip(1) {
+struct Arguments {
+    dark: Option<bool>,
+    data: PathBuf,
+    subject: Option<Subject>,
+}
+
+fn arguments() -> anyhow::Result<Arguments> {
+    let mut read = Arguments {
+        dark: None,
+        data: Path::new(env!("CARGO_MANIFEST_DIR")).join("../tmp/data"),
+        subject: None,
+    };
+    let mut given = std::env::args().skip(1);
+    while let Some(argument) = given.next() {
         match argument.as_str() {
-            "--dark" => dark = true,
-            _ => subject = Some(Subject::parse(&argument)?),
+            "--dark" => read.dark = Some(true),
+            "--light" => read.dark = Some(false),
+            "--data" => {
+                let directory = given.next().context("name a directory after --data")?;
+                read.data = directory.into();
+            }
+            _ => {
+                let subject = Subject::parse(&argument);
+                read.subject = Some(subject.with_context(|| {
+                    format!("read {argument:?} as a pull request, such as precogly/precogly#107")
+                })?);
+            }
         }
     }
-    let subject = subject.context("name a pull request, such as precogly/precogly#107")?;
+    Ok(read)
+}
 
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tmp/data");
-    let store = Store::open(&data.join("steward.db")).context("open the database")?;
-    let Subject {
-        owner,
-        name,
-        number,
-    } = &subject;
-    let rules = rules::load(&data, owner, name).context("read steward.toml")?;
-    let pull = views::pull_request(&store, &rules, owner, name, *number)
-        .context("read the pull request")?;
+fn main() -> anyhow::Result<()> {
+    let Arguments {
+        dark,
+        data,
+        subject,
+    } = arguments()?;
+    // Created before the first questions, because two that create it at the same time can
+    // fail.
+    Store::open(&data.join("steward.db")).context("open the database")?;
 
     // octocrab and reqwest need Tokio. GPUI runs an executor of its own.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -56,15 +83,8 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()
         .context("start Tokio")?;
-    let token = std::env::var("GITHUB_TOKEN").context("read GITHUB_TOKEN")?;
-    let github = {
-        let _inside = runtime.enter();
-        GitHub::new(token)
-            .context("connect to GitHub")?
-            .for_a_screen()
-    };
-
     let handle = runtime.handle().clone();
+
     gpui_kit::application()
         // `Assets` has only the icons the kit itself uses. An icon missing from the set
         // is drawn as nothing, without an error.
@@ -72,15 +92,18 @@ fn main() -> anyhow::Result<()> {
         .with_http_client(Arc::new(Images::new(handle.clone())))
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
-            Look::install(dark, cx);
+            Look::load_fonts(cx);
+            Look::apply(dark.unwrap_or_else(|| theme::is_dark(&data, cx)), cx);
+            cx.set_global(Backend::new(data, handle));
+            Answers::install(cx);
+            inbox::init(cx);
+            shell::init(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
 
-            // The web window is 1280 by 820. The trial draws neither its sidebar, 224
-            // wide, nor its header, 52 tall, so it opens at 1056 by 768.
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(1056.), px(768.)),
+                    size(px(1280.), px(820.)),
                     cx,
                 ))),
                 titlebar: Some(TitlebarOptions {
@@ -89,8 +112,8 @@ fn main() -> anyhow::Result<()> {
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, move |_, cx| {
-                cx.new(|cx| Page::new(subject, pull, github, &handle, cx))
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| Shell::new(subject, window, cx))
             })
             .detach_and_log_err(cx);
         });

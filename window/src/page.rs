@@ -6,50 +6,45 @@
 mod timeline;
 mod verdict;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
-use anyhow::Context as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, SharedString, Window, div, img, px, relative,
+    App, Context, Div, EventEmitter, FontWeight, SharedString, Window, div, px, relative,
 };
-use steward::github::{Conversation, GitHub};
+use steward::github::Conversation;
 use steward::views::PullRequest;
-use tokio::runtime::Handle;
 
 use self::timeline::previews;
 use self::verdict::{verdict, waits};
+use crate::answers::Answers;
+use crate::backend::{Backend, RepositoryName};
 use crate::events::{Entry, entries, since};
 use crate::look::{Look, MONO, SANS};
-use crate::parts::{button, icon, label, opens, row};
+use crate::parts::{avatar, button, icon, label, opens, row};
 
 /// The pull request on screen.
 #[derive(Clone)]
 pub struct Subject {
-    pub owner: String,
-    pub name: String,
+    pub repository: RepositoryName,
     pub number: u64,
 }
 
 impl Subject {
     /// Reads `owner/name#number`.
-    pub fn parse(text: &str) -> anyhow::Result<Self> {
-        let parts = text
-            .split_once('#')
-            .and_then(|(repository, number)| Some((repository.split_once('/')?, number)));
-        let ((owner, name), number) =
-            parts.with_context(|| format!("read {text:?} as owner/name#number"))?;
-        Ok(Self {
-            owner: owner.to_owned(),
-            name: name.to_owned(),
-            number: number.parse().context("read the number")?,
+    pub fn parse(text: &str) -> Option<Self> {
+        let (repository, number) = text.split_once('#')?;
+        Some(Self {
+            repository: RepositoryName::parse(repository)?,
+            number: number.parse().ok()?,
         })
     }
-
-    fn url(&self, rest: &str) -> String {
-        format!("https://github.com/{}/{}/{rest}", self.owner, self.name)
-    }
 }
+
+/// The reader asked to go back to the inbox.
+pub struct Left;
+
+impl EventEmitter<Left> for Page {}
 
 pub struct Page {
     subject: Subject,
@@ -59,9 +54,6 @@ pub struct Page {
     conversation: Option<Result<Conversation, String>>,
     /// The first words of each text, shown while its line is closed.
     previews: HashMap<String, SharedString>,
-    /// The URL of each account's picture.
-    avatars: HashMap<String, SharedString>,
-    colours: BTreeMap<String, String>,
     /// The entries opened, or closed if they start open, by index.
     toggled: HashSet<usize>,
     collapsed: bool,
@@ -69,26 +61,10 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn new(
-        subject: Subject,
-        pull: PullRequest,
-        github: GitHub,
-        runtime: &Handle,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let Subject {
-            owner,
-            name,
-            number,
-        } = subject.clone();
-        let asked = github.clone();
-        let conversation =
-            runtime.spawn(async move { asked.conversation(&owner, &name, number).await });
+    pub fn new(subject: Subject, pull: PullRequest, cx: &mut Context<Self>) -> Self {
+        let conversation = Backend::of(cx).conversation(&subject.repository, subject.number);
         cx.spawn(async move |page, cx| {
-            let answer = match conversation.await {
-                Ok(answer) => answer.map_err(|error| error.to_string()),
-                Err(error) => Err(error.to_string()),
-            };
+            let answer = conversation.await;
             page.update(cx, |page, cx| {
                 if let Ok(conversation) = &answer {
                     page.previews = previews(conversation);
@@ -99,42 +75,13 @@ impl Page {
         })
         .detach();
 
-        let logins: HashSet<String> = pull
-            .events
-            .iter()
-            .filter_map(|event| event.actor.clone())
-            .chain(pull.standing.author.clone())
-            .collect();
-        for login in logins {
-            let asked = github.clone();
-            let of = login.clone();
-            let avatar = runtime.spawn(async move { asked.avatar(&of).await });
-            cx.spawn(async move |page, cx| {
-                // Without a picture the initial stays, as it does for a deleted account.
-                if let Ok(Ok(Some(url))) = avatar.await {
-                    page.update(cx, |page, cx| {
-                        page.avatars.insert(login, url.into());
-                        cx.notify();
-                    })
-                    .ok();
-                }
-            })
-            .detach();
-        }
-
-        let Subject { owner, name, .. } = subject.clone();
-        let colours = runtime.spawn(async move { github.label_colours(&owner, &name).await });
-        cx.spawn(async move |page, cx| {
-            // Without colours the labels are drawn in grey.
-            if let Ok(Ok(colours)) = colours.await {
-                page.update(cx, |page, cx| {
-                    page.colours = colours;
-                    cx.notify();
-                })
-                .ok();
-            }
-        })
-        .detach();
+        let answers = Answers::of(cx);
+        cx.observe(&answers, |_, _, cx| cx.notify()).detach();
+        answers.update(cx, |answers, cx| {
+            let actors = pull.events.iter().filter_map(|event| event.actor.clone());
+            answers.ask_avatars(actors.chain(pull.standing.author.clone()), cx);
+            answers.ask_colours(&subject.repository, cx);
+        });
 
         Self {
             entries: entries(&pull.events, &pull.episodes),
@@ -142,48 +89,13 @@ impl Page {
             pull,
             conversation: None,
             previews: HashMap::new(),
-            avatars: HashMap::new(),
-            colours: BTreeMap::new(),
             toggled: HashSet::new(),
             collapsed: false,
             whole_description: false,
         }
     }
 
-    fn avatar(&self, login: Option<&str>, size: f32, look: &Look) -> AnyElement {
-        let look = *look;
-        let initial: SharedString = login
-            .and_then(|login| login.chars().next())
-            .unwrap_or('?')
-            .to_uppercase()
-            .to_string()
-            .into();
-        let without = move || {
-            row()
-                .flex_none()
-                .justify_center()
-                .size(px(size))
-                .rounded_full()
-                .bg(look.muted)
-                .text_size(px(9.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(look.muted_foreground)
-                .child(initial.clone())
-                .into_any_element()
-        };
-        match login.and_then(|login| self.avatars.get(login)) {
-            Some(url) => img(url.clone())
-                .flex_none()
-                .size(px(size))
-                .rounded_full()
-                .with_fallback(without.clone())
-                .with_loading(without)
-                .into_any_element(),
-            None => without(),
-        }
-    }
-
-    fn header(&self, look: &Look) -> impl IntoElement {
+    fn header(&self, look: &Look, cx: &App) -> impl IntoElement {
         let standing = &self.pull.standing;
         let opened = self.pull.events.iter().find(|event| event.kind == "opened");
         let title = standing
@@ -209,7 +121,7 @@ impl Page {
                     .pt(px(10.))
                     .text_size(px(13.))
                     .text_color(look.muted_foreground)
-                    .child(self.avatar(standing.author.as_deref(), 18., look))
+                    .child(avatar(standing.author.as_deref(), 18., look, cx))
                     .child(div().text_color(look.foreground).child(author))
                     .child(
                         div()
@@ -224,8 +136,10 @@ impl Page {
     }
 
     /// The column beside the timeline.
-    fn facts(&self, look: &Look) -> impl IntoElement {
+    fn facts(&self, look: &Look, cx: &App) -> impl IntoElement {
         let labels = &self.pull.standing.labels;
+        let answers = Answers::of(cx);
+        let answers = answers.read(cx);
         let waits = waits(&self.pull.episodes)
             .into_iter()
             .map(|(holder, spent)| {
@@ -251,7 +165,7 @@ impl Page {
             .when(!labels.is_empty(), |facts| {
                 let chips = labels
                     .iter()
-                    .map(|name| label(name, self.colours.get(name), look));
+                    .map(|name| label(name, answers.colour(&self.subject.repository, name), look));
                 facts.child(
                     fact("LABELS", look)
                         .child(div().flex().flex_wrap().gap(px(6.)).children(chips)),
@@ -264,7 +178,10 @@ impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = *cx.global::<Look>();
         let standing = &self.pull.standing;
-        let github = self.subject.url(&format!("pull/{}", standing.number));
+        let github = self
+            .subject
+            .repository
+            .url(&format!("pull/{}", standing.number));
         div()
             .id("page")
             .size_full()
@@ -288,6 +205,7 @@ impl Render for Page {
                                 button("inbox", &look)
                                     .ml(px(-8.))
                                     .text_color(look.muted_foreground)
+                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Left)))
                                     .child(icon("arrow-left", 12., look.muted_foreground))
                                     .child("Inbox"),
                             )
@@ -300,7 +218,7 @@ impl Render for Page {
                                     .child(icon("external-link", 12., look.foreground)),
                             ),
                     )
-                    .child(self.header(&look))
+                    .child(self.header(&look, cx))
                     .child(verdict(standing, &look))
                     .when(!standing.state.is_finished(), |page| {
                         page.child(
@@ -319,7 +237,7 @@ impl Render for Page {
                             .gap(px(48.))
                             .pt(px(32.))
                             .child(self.timeline(&look, cx))
-                            .child(self.facts(&look)),
+                            .child(self.facts(&look, cx)),
                     ),
             )
     }
