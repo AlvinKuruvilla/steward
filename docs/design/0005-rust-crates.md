@@ -3,7 +3,7 @@
 Status: accepted, 2026-12-30.
 
 As of 2026-12-30 `steward-core` and `steward-store` are written. CI checks that
-`steward-core` builds without the standard library. `steward` is not written.
+`steward-core` builds without the standard library. `steward` has only `normalize`.
 `src-tauri` uses none of these crates yet.
 
 Steward's Python backend is being ported to Rust. The state rules and the database
