@@ -1,0 +1,23 @@
+[package]
+name = "steward-window"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+ego-tree = "0.11.1"
+gpui-kit = { version = "1.2.0", default-features = false, features = ["gpui-pre", "assets"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls"] }
+scraper = "0.29.0"
+serde_json = "1.0.158"
+steward = { version = "0.1.0", path = "../crates/steward" }
+steward-core = { version = "0.1.0", path = "../crates/core" }
+steward-store = { version = "0.1.0", path = "../crates/store" }
+tokio = { version = "1.55.1", features = ["rt-multi-thread"] }
+
+[features]
+# Takes screenshots of the window from inside the process.
+driver = ["gpui-kit/driver"]
