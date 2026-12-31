@@ -173,7 +173,7 @@ render a tool that is local and single-user.
 Everything in openwork outside `/ee` is MIT, so components and tokens can be
 lifted with the notice attached. `/ee` is a separate proprietary licence.
 
-Python serves JSON; the built assets are static. One container, one server.
+The built assets are static and ship inside the app, so there is no server.
 
 ## Trade-offs
 

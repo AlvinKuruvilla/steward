@@ -1,4 +1,4 @@
-//! Tests what the event log's types accept, and that they read what Python wrote.
+//! Tests what the event log's types accept, and that they read the recorded events.
 
 mod common;
 

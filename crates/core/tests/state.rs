@@ -1,5 +1,5 @@
 //! Tests a pull request's workflow state, last reply and summary, on
-//! hand-written events and against Python's answers for the recorded ones.
+//! hand-written events and against the expected answers for the recorded ones.
 
 mod common;
 
@@ -15,11 +15,8 @@ use steward_core::state::{
     BlockedOn, Derivation, Reply, Standing, WorkflowState, current, fold, last_reply, summarise,
 };
 
-/// What Python answers for each recorded pull request.
-/// `tests/test_shared_state.py` fails if the file is out of date.
-const ANSWERS: &str = include_str!(
-    "../../../tests/__snapshots__/test_shared_state/test_states_match_the_shared_file.jsonl"
-);
+/// The expected answers for each recorded pull request.
+const ANSWERS: &str = include_str!("data/answers.jsonl");
 
 #[derive(Deserialize)]
 struct Case {
@@ -60,7 +57,7 @@ fn answers(events: &[Event], policy: &Policy, maintainers: Option<&BTreeSet<Stri
 }
 
 #[test]
-fn every_recorded_pull_request_gets_pythons_answers() {
+fn every_recorded_pull_request_gets_its_expected_answers() {
     let mut events: BTreeMap<u64, Vec<Event>> = BTreeMap::new();
     for row in recorded() {
         events

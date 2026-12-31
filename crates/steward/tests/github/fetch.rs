@@ -47,7 +47,7 @@ async fn events_come_from_every_page_in_the_order_of_the_pull_requests() {
 
     let read: Vec<u64> = events.iter().map(|one| one[0].subject_number).collect();
     assert_eq!(read, numbers);
-    // Compared with Python's events in `normalize.rs`.
+    // `normalize.rs` checks the events themselves.
     assert_eq!(events.iter().map(Vec::len).sum::<usize>(), 229);
     let asked = asked(&log);
     assert!(asked.contains(&"/repos/precogly/precogly/pulls?state=all&per_page=100".to_owned()));

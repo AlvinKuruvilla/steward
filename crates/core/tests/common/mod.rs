@@ -5,11 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use steward_core::model::{Actor, ActorType, Event, EventKind, SubjectType};
 
-/// The events of the recorded pull requests, as Python normalizes them.
-/// `tests/test_shared_events.py` fails if the file is out of date.
-const RECORDED: &str = include_str!(
-    "../../../../tests/__snapshots__/test_shared_events/test_events_match_the_shared_file.jsonl"
-);
+/// The events of the recorded pull requests. `crates/steward/tests/normalize.rs`
+/// checks that GitHub's responses for them become these events.
+const RECORDED: &str = include_str!("../data/events.jsonl");
 
 /// One line of the file. Its fields are the columns of the `events` table, less
 /// `id`, `repo_id` and `ingested_at`.

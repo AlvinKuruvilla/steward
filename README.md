@@ -7,9 +7,6 @@
 
 [![CI](https://github.com/AlvinKuruvilla/steward/actions/workflows/ci.yml/badge.svg)](https://github.com/AlvinKuruvilla/steward/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/AlvinKuruvilla/steward?color=blue)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.13-blue?logo=python&logoColor=white)](pyproject.toml)
-[![Checked with mypy](https://img.shields.io/badge/mypy-strict-2a6db2)](pyproject.toml)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
 A workbench for running an open-source repository. Steward reads GitHub's event
 stream and tells a maintainer what is waiting on whom, with the events that say
@@ -51,25 +48,21 @@ Each answer says where it came from: `EVENT` when the events alone decide it,
 
 ## Development
 
-Requires Python 3.13, [uv](https://docs.astral.sh/uv/), Rust, pnpm and
-[just](https://just.systems).
+Requires Rust, pnpm and [just](https://just.systems).
 
 ```sh
 just dev            # the app, with hot reload; its database is in tmp/data
-just check          # format, lint, types, tests, in Python, Rust and TypeScript
+just check          # types in TypeScript; format, lint and tests in Rust
 just db             # a SQLite shell on the development database
-just serve          # the API alone on 127.0.0.1:8000, token `dev`, for curl
-just graphql        # regenerate src/steward/github_api from queries/
 ```
 
 The app is a Tauri window (`src-tauri/`) around the interface (`web/`). The
 interface calls the commands in `src-tauri/src/main.rs`, which use the crates in
-`crates/`. The Python backend in `src/steward` is what those crates were ported
-from. The app does not use it.
+`crates/`.
 
-Tests replay a recorded GitHub response through `httpx.MockTransport`, so they
-need no network and no token. Each one gets its own database file, so
-`just test` never touches the one you have synced into.
+Tests use recorded data, and the GitHub client's tests serve it from a local
+server, so they need no internet connection and no token. Each one gets its own
+database file, so `just test` never touches the one you have synced into.
 
 ## Documentation
 
@@ -85,8 +78,8 @@ need no network and no token. Each one gets its own database file, so
   design.
 - [`docs/design/0004-event-log.md`](docs/design/0004-event-log.md) — why the event
   log reads REST, keeps only normalized events, and uses one flat event type.
-- [`docs/design/0005-rust-crates.md`](docs/design/0005-rust-crates.md) — the crates
-  of the Rust port, and what keeps two of them offline.
+- [`docs/design/0005-rust-crates.md`](docs/design/0005-rust-crates.md) — the Rust
+  crates, and what keeps two of them offline.
 
 ## License
 

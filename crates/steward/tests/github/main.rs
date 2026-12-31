@@ -6,4 +6,4 @@ mod server;
 mod sync;
 
 /// GitHub's responses for some of precogly's pull requests.
-const RESPONSES: &str = include_str!("../../../../tests/data/precogly_rest_timeline.json");
+const RESPONSES: &str = include_str!("../data/precogly_rest_timeline.json");
