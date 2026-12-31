@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-12-30.
 
-As of 2026-12-30 neither these crates nor their CI checks are written.
+As of 2026-12-30 neither these crates nor the CI check is written.
 
 Steward's Python backend is being ported to Rust. The state rules and the database
 each get a crate without an HTTP client, for the boundary in
@@ -31,7 +31,7 @@ screens.
 | crate | network | files | clock |
 |---|---|---|---|
 | `steward-core` | none: code that tries fails to compile | none: code that tries fails to compile | none: code that tries fails to compile |
-| `steward-store` | none: CI rejects a new dependency | `steward.db` | yes |
+| `steward-store` | no HTTP client in its `Cargo.toml`; only review catches use of the standard library's sockets | `steward.db` | yes |
 | `steward` | GitHub's API | `steward.toml` | yes |
 | the window | avatars, and images in pull request text | none | yes |
 
@@ -58,15 +58,6 @@ A probe crate with `jiff`, `serde`, `serde_json` and `toml` passed that check. W
 In Python, `policy` reads a file and `holds` matches a regular expression. In the
 core, `policy` parses text that `steward` has read, and `holds` parses a tag name
 by hand.
-
-## What keeps the database code offline
-
-`steward-store` needs the standard library, because SQLite opens a file. CI compares
-its full dependency list, indirect ones included, with a committed list. Adding an
-HTTP client therefore shows up as a change to that list.
-
-The check does not cover the standard library's own sockets. Only review catches
-code in `steward-store` that opens one.
 
 ## Enrichment
 
