@@ -65,7 +65,7 @@ this is a trust boundary like any other.
 
 ## Enforcement
 
-A principle nobody can fail is a preference. Each of these breaks the build.
+A principle nobody can fail is a preference. These break the build unless noted.
 
 As of 2026-12-30 the Rust crates in [`0005`](0005-rust-crates.md) are not written
 yet. Of the checks below, only the `ATTACH` authorizer exists, in the Python backend
@@ -73,8 +73,8 @@ that those crates will replace.
 
 **Crate boundary.** `steward-core` derives every state. It is built without Rust's
 standard library, so code in it that opens a socket does not compile.
-`steward-store` holds the database connection and depends on no HTTP client,
-directly or indirectly. CI compares its dependencies with a committed list. Model
+`steward-store` holds the database connection and has no HTTP client in its
+`Cargo.toml`. Adding one does not fail the build; only review catches it. Model
 SDKs go in `steward-enrich`, which neither crate depends on.
 
 **Optional feature.** The window includes enrichment through a Cargo feature that
@@ -163,8 +163,8 @@ confident label. The competitor's label will be wrong some fraction of the time
 and nobody will know which fraction.
 
 **The boundary costs real engineering.** A separate process and database file, a
-separate crate, a list of allowed dependencies, a Cargo feature, a type wrapper.
-Every one is a thing to maintain; a cheaper project would write the rule in a README and
+separate crate, a build without the standard library, a Cargo feature, a type
+wrapper. Every one is a thing to maintain; a cheaper project would write the rule in a README and
 trust code review.
 
 **Nothing outside the code enforces it.** The Postgres role was the one layer the
