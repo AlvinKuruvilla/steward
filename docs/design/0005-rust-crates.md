@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-12-30.
 
-As of 2026-12-30 `steward-core` has the event model and the policy rules. CI checks that it builds
+As of 2026-12-30 `steward-core` has every module but `holds`. CI checks that it builds
 without the standard library. `steward-store` and `steward` are not written.
 `src-tauri` does not use `steward-core` yet.
 

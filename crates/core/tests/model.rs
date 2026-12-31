@@ -1,49 +1,13 @@
 //! Tests what the event log's types accept, and that they read what Python wrote.
 
-use jiff::Timestamp;
+mod common;
+
+use common::{Row, event, recorded};
 use quickcheck::quickcheck;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use steward_core::model::{
     Actor, ActorType, Event, EventKind, IssueStateReason, ReviewState, SubjectType,
 };
-
-/// The events of the recorded pull requests, as Python normalizes them.
-/// `tests/test_shared_events.py` fails if the file is out of date.
-const RECORDED: &str = include_str!(
-    "../../../tests/__snapshots__/test_shared_events/test_events_match_the_shared_file.jsonl"
-);
-
-/// One line of the file. Its fields are the columns of the `events` table, less
-/// `id`, `repo_id` and `ingested_at`.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Row {
-    subject_type: SubjectType,
-    subject_number: u64,
-    kind: String,
-    occurred_at: String,
-    source_id: String,
-    actor: Option<String>,
-    actor_type: Option<ActorType>,
-    payload: Map<String, Value>,
-}
-
-fn event(row: &Row) -> Event {
-    Event {
-        subject_type: row.subject_type,
-        subject_number: row.subject_number,
-        kind: EventKind::decode(&row.kind, row.payload.clone())
-            .unwrap_or_else(|err| panic!("{}: {err}", row.source_id)),
-        occurred_at: row.occurred_at.parse::<Timestamp>().expect("a timestamp"),
-        source_id: row.source_id.clone(),
-        actor: match (row.actor.clone(), row.actor_type) {
-            (Some(name), Some(kind)) => Some(Actor { name, kind }),
-            (None, None) => None,
-            half => panic!("{}: half an actor, {half:?}", row.source_id),
-        },
-    }
-}
 
 fn row(event: &Event) -> Row {
     Row {
@@ -60,10 +24,7 @@ fn row(event: &Event) -> Row {
 
 #[test]
 fn every_recorded_event_reads_back_unchanged() {
-    let rows: Vec<Row> = RECORDED
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("a row"))
-        .collect();
+    let rows = recorded();
     // An empty or truncated file would pass the loop below. 200 is an arbitrary
     // floor: raising it past the number of recorded events fails the test, and
     // lowering it lets a shorter file pass.
