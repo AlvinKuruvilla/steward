@@ -28,7 +28,7 @@ from githubkit_schemas.latest.models import (
     TimelineAssignedIssueEvent,
 )
 
-from steward.model import EventKind, OpenedPayload, validate_payload
+from steward.model import EventKind, OpenedPayload, RenamePayload, validate_payload
 from steward.normalize import (
     IGNORED,
     KIND_FOR_EVENT,
@@ -137,6 +137,20 @@ def test_opened_says_whether_it_was_a_draft(
     )
     assert isinstance(opened.payload, OpenedPayload)
     assert opened.payload.draft is opened_as_draft
+
+
+def test_opened_has_the_title_from_before_the_first_rename(
+    github: GitHub[Any],
+) -> None:
+    renamed = 0
+    for pr, timeline in _pulls_and_timelines(github):
+        events = events_for_pull_request(pr, timeline)
+        opened = next(e.payload for e in events if e.kind is EventKind.OPENED)
+        assert isinstance(opened, OpenedPayload)
+        renames = [e.payload for e in events if isinstance(e.payload, RenamePayload)]
+        renamed += bool(renames)
+        assert opened.title == (renames[0].before if renames else pr.title)
+    assert renamed, "the recording has no renamed pull request"
 
 
 @pytest.mark.parametrize("absent", [UNSET, None])
