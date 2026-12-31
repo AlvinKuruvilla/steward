@@ -13,7 +13,7 @@ authors = [
 ]
 dependencies = [
     "fastapi>=0.141.1",
-    "githubkit>=0.16.1",
+    "githubkit>=0.18",
     # Earlier releases reject an archived label.
     "githubkit-schemas>=26.11.5",
     "httpx>=0.28.1",
