@@ -1,20 +1,23 @@
 //! Reads a repository from GitHub's API.
 
+mod conversation;
 mod graphql;
 pub mod normalize;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use futures_util::{Stream, TryStreamExt, stream};
-use http::{HeaderMap, StatusCode, header};
+use http::{HeaderMap, HeaderValue, StatusCode, header};
 use jiff::Timestamp;
 use octocrab::Octocrab;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use steward_core::model::Event;
+use url::Url;
 
+pub use conversation::{Conversation, Note, Reference, Text};
 use graphql::{GRAPHQL, query_errors};
 use normalize::{NormalizeError, PullRequest};
 
@@ -73,6 +76,7 @@ pub enum Error {
 #[derive(Clone, Debug)]
 pub struct GitHub {
     client: Octocrab,
+    repeats: bool,
 }
 
 /// What a sync needs to know about a repository before it reads the history.
@@ -109,7 +113,23 @@ impl GitHub {
             .set_write_timeout(Some(SILENCE))
             .build()
             .map_err(Error::Client)?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            repeats: true,
+        })
+    }
+
+    /// A connection that does not repeat a failed request, for a screen that is waiting
+    /// for the answer. It shares this one's client.
+    ///
+    /// A sync waits up to 14 seconds for a lost connection to come back, and up to an
+    /// hour for a rate limit. A screen should say what is wrong instead.
+    #[must_use]
+    pub fn for_a_screen(&self) -> Self {
+        Self {
+            client: self.client.clone(),
+            repeats: false,
+        }
     }
 
     /// # Errors
@@ -177,11 +197,60 @@ impl GitHub {
         .await
     }
 
+    /// The colour of every label the repository defines, as six hex digits, by name.
+    ///
+    /// # Errors
+    ///
+    /// If GitHub does not answer, or refuses the request.
+    pub async fn label_colours(
+        &self,
+        owner: &str,
+        name: &str,
+    ) -> Result<BTreeMap<String, String>, Error> {
+        self.pages(format!("/repos/{owner}/{name}/labels?per_page={PAGE}"))
+            .map_ok(|label: Label| (label.name, label.color))
+            .try_collect()
+            .await
+    }
+
+    /// The URL of an account's picture, or `None` if there is no such account.
+    ///
+    /// Asked of the API because `github.com/<login>.png` has no picture for a GitHub
+    /// App, whose login ends in `[bot]`.
+    ///
+    /// # Errors
+    ///
+    /// If GitHub does not answer, or refuses the request for another reason.
+    pub async fn avatar(&self, login: &str) -> Result<Option<String>, Error> {
+        let login = login.replace('[', "%5B").replace(']', "%5D");
+        let url = format!("/users/{login}");
+        match self.send(Request::Get(&url)).await {
+            Ok(answer) => {
+                let account: Account = read(&url, &answer.body)?;
+                Ok(Some(sized(account.avatar_url)))
+            }
+            Err(Error::Refused {
+                status: StatusCode::NOT_FOUND,
+                ..
+            }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Every item of a REST list, which GitHub sends in pages.
     fn pages<T: DeserializeOwned>(&self, first: String) -> impl Stream<Item = Result<T, Error>> {
+        self.pages_with(|url| Request::Get(url), first)
+    }
+
+    /// Every item of a REST list, with each page asked for by `request`.
+    fn pages_with<T: DeserializeOwned>(
+        &self,
+        request: fn(&str) -> Request<'_>,
+        first: String,
+    ) -> impl Stream<Item = Result<T, Error>> {
         stream::try_unfold(Some(first), move |url| async move {
             let Some(url) = url else { return Ok(None) };
-            let answer = self.send(Request::Get(&url)).await?;
+            let answer = self.send(request(&url)).await?;
             let items: Vec<T> = read(&url, &answer.body)?;
             let items = stream::iter(items.into_iter().map(Ok));
             Ok::<_, Error>(Some((items, next_page(&answer.headers))))
@@ -198,7 +267,9 @@ impl GitHub {
         let mut retries = 0;
         loop {
             let outcome = self.attempt(request).await;
-            if let Some(pause) = wait(&outcome, retries, Timestamp::now()) {
+            if self.repeats
+                && let Some(pause) = wait(&outcome, retries, Timestamp::now())
+            {
                 tokio::time::sleep(pause).await;
                 retries += 1;
                 continue;
@@ -222,6 +293,11 @@ impl GitHub {
     async fn attempt(&self, request: Request<'_>) -> Result<Answer, octocrab::Error> {
         let response = match request {
             Request::Get(url) => self.client._get(url).await?,
+            Request::GetHtml(url) => {
+                let accept = HeaderValue::from_static("application/vnd.github.full+json");
+                let headers = HeaderMap::from_iter([(header::ACCEPT, accept)]);
+                self.client._get_with_headers(url, Some(headers)).await?
+            }
             Request::Query(body) => self.client._post(GRAPHQL, Some(body)).await?,
         };
         let status = response.status();
@@ -237,13 +313,16 @@ impl GitHub {
 #[derive(Clone, Copy)]
 enum Request<'a> {
     Get(&'a str),
+    /// Asks for `body_html` too: the Markdown as GitHub renders it, with mentions and
+    /// issue numbers linked. Uploaded images get signed URLs that expire within minutes.
+    GetHtml(&'a str),
     Query(&'a Value),
 }
 
 impl<'a> Request<'a> {
     fn url(self) -> &'a str {
         match self {
-            Self::Get(url) => url,
+            Self::Get(url) | Self::GetHtml(url) => url,
             Self::Query(_) => GRAPHQL,
         }
     }
@@ -267,6 +346,17 @@ struct Collaborator {
     // Read instead of `role_name`, because an organisation can name roles of
     // its own. `push` is true for every role that includes it.
     permissions: Permissions,
+}
+
+#[derive(Deserialize)]
+struct Label {
+    name: String,
+    color: String,
+}
+
+#[derive(Deserialize)]
+struct Account {
+    avatar_url: Url,
 }
 
 #[derive(Deserialize)]
@@ -354,6 +444,27 @@ fn read<T: DeserializeOwned>(url: &str, body: &str) -> Result<T, Error> {
         url: url.to_owned(),
         source,
     })
+}
+
+/// How wide a picture to ask for, in pixels.
+///
+/// The interface draws none above 22 CSS pixels, so 64 is sharp on a display with two
+/// pixels to each, and soft on one with three. Without a size GitHub sends the whole
+/// upload.
+const AVATAR_PIXELS: &str = "64";
+
+/// Sets the `s` parameter of an avatar's URL and keeps the others.
+fn sized(mut url: Url) -> String {
+    let others: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(name, _)| name != "s")
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    url.query_pairs_mut()
+        .clear()
+        .extend_pairs(others)
+        .append_pair("s", AVATAR_PIXELS);
+    url.into()
 }
 
 /// The URL of the page after this one, from a header such as
@@ -452,6 +563,22 @@ mod tests {
         let outcome = github.attempt(Request::Get("/repos/a b")).await;
         assert!(outcome.is_err());
         assert_eq!(waits(&outcome), [0; 0]);
+    }
+
+    #[test]
+    fn an_avatar_url_carries_the_size_asked_for() {
+        let sized = |url: &str| sized(url.parse().expect("a URL"));
+        let avatar = "https://avatars.githubusercontent.com/u/5430905";
+        assert_eq!(
+            sized(&format!("{avatar}?v=4")),
+            format!("{avatar}?v=4&s=64")
+        );
+        assert_eq!(sized(avatar), format!("{avatar}?s=64"));
+        // A size already there is replaced rather than repeated.
+        assert_eq!(
+            sized(&format!("{avatar}?s=200&v=4")),
+            format!("{avatar}?v=4&s=64")
+        );
     }
 
     #[test]

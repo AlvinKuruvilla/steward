@@ -114,6 +114,47 @@ async fn maintainers_are_the_collaborators_who_can_push() {
     );
 }
 
+#[tokio::test]
+async fn a_screen_is_told_of_a_failure_at_once() {
+    let (github, log) = serve(|_, _| Reply::Hangup).await;
+    let error = github.for_a_screen().repository("ada", "engine").await;
+    assert!(matches!(error, Err(Error::Connection { .. })));
+    assert_eq!(asked(&log).len(), 1);
+}
+
+#[tokio::test]
+async fn an_app_has_an_avatar_and_a_missing_account_has_none() {
+    let (github, log) = serve(|request, _| {
+        if request.url.contains("%5bbot%5d") {
+            Reply::Json(json!({"avatar_url": "https://avatars.example/in/1?v=4"}))
+        } else {
+            Reply::Status(404, json!({"message": "Not Found"}))
+        }
+    })
+    .await;
+    let avatar = github.avatar("dependabot[bot]").await.expect("an answer");
+    assert_eq!(
+        avatar.as_deref(),
+        Some("https://avatars.example/in/1?v=4&s=64")
+    );
+    assert_eq!(github.avatar("nobody").await.expect("an answer"), None);
+    assert_eq!(asked(&log), ["/users/dependabot%5bbot%5d", "/users/nobody"]);
+}
+
+#[tokio::test]
+async fn label_colours_are_listed_by_name() {
+    let (github, _) = serve(|_, _| {
+        Reply::Json(
+            json!([{"name": "bug", "color": "d73a4a"}, {"name": "docs", "color": "0075ca"}]),
+        )
+    })
+    .await;
+    let colours = github.label_colours("ada", "engine").await;
+    let colours = colours.expect("an answer");
+    assert_eq!(colours["bug"], "d73a4a");
+    assert_eq!(colours.len(), 2);
+}
+
 fn refs(nodes: Value, next: Option<&str>) -> Reply {
     Reply::Json(json!({"data": {"repository": {"refs": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
