@@ -11,6 +11,7 @@
 
 extern crate alloc;
 
+pub mod holds;
 pub mod model;
 pub mod policy;
 pub mod state;
