@@ -9,8 +9,8 @@ use std::time::Duration;
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, Task,
-    Window, actions, div, px, relative,
+    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
+    NoAction, Task, Window, actions, div, px, relative,
 };
 use steward::views::Repository;
 
@@ -22,12 +22,18 @@ use crate::page::{Left, Page, Subject};
 
 actions!(shell, [ShowShortcuts]);
 
-/// The screen has this context and the header does not, so typing a `?` in the header's
-/// text box does not show the shortcuts.
 const SCREEN: &str = "Screen";
 
+/// The context the kit gives every text box.
+const TEXT_BOX: &str = "Input";
+
 pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("?", ShowShortcuts, Some(SCREEN))]);
+    cx.bind_keys([
+        KeyBinding::new("?", ShowShortcuts, Some(SCREEN)),
+        // A text box on the screen is inside the screen's context too. Without this, a `?`
+        // typed there would show the shortcuts.
+        KeyBinding::new("?", NoAction {}, Some(TEXT_BOX)),
+    ]);
     shortcuts::init(cx);
 }
 

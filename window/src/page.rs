@@ -3,6 +3,7 @@
 //! Sizes and spacing are those of `web/src/routes/pull-request.tsx` and
 //! `web/src/components/timeline.tsx`, whose Tailwind steps are 4px each.
 
+mod hold;
 mod timeline;
 mod verdict;
 
@@ -10,11 +11,12 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Div, EventEmitter, FontWeight, SharedString, Window, div, px, relative,
+    App, Context, Div, Entity, EventEmitter, FontWeight, SharedString, Window, div, px, relative,
 };
 use steward::github::Conversation;
 use steward::views::PullRequest;
 
+use self::hold::Hold;
 use self::timeline::previews;
 use self::verdict::{verdict, waits};
 use crate::answers::Answers;
@@ -49,6 +51,8 @@ impl EventEmitter<Left> for Page {}
 pub struct Page {
     subject: Subject,
     pull: PullRequest,
+    /// `None` if the pull request is finished.
+    hold: Option<Entity<Hold>>,
     entries: Vec<Entry>,
     /// `None` until GitHub answers.
     conversation: Option<Result<Conversation, String>>,
@@ -83,7 +87,23 @@ impl Page {
             answers.ask_colours(&subject.repository, cx);
         });
 
+        let hold = (!pull.standing.state.is_finished()).then(|| {
+            let mut people = Vec::new();
+            for event in pull.events.iter().filter(|event| !event.actor_is_bot) {
+                if let Some(actor) = event
+                    .actor
+                    .as_ref()
+                    .filter(|actor| !people.contains(*actor))
+                {
+                    people.push(actor.clone());
+                }
+            }
+            let held = pull.standing.hold.clone();
+            cx.new(|_| Hold::new(subject.clone(), held, people))
+        });
+
         Self {
+            hold,
             entries: entries(&pull.events, &pull.episodes),
             subject,
             pull,
@@ -220,16 +240,11 @@ impl Render for Page {
                     )
                     .child(self.header(&look, cx))
                     .child(verdict(standing, &look))
-                    .when(!standing.state.is_finished(), |page| {
-                        page.child(
-                            row().px(px(20.)).pt(px(12.)).child(
-                                button("hold", &look)
-                                    .border_color(look.button_border)
-                                    .bg(look.button)
-                                    .child("Hold"),
-                            ),
-                        )
-                    })
+                    .children(
+                        self.hold
+                            .clone()
+                            .map(|hold| div().px(px(20.)).pt(px(12.)).child(hold)),
+                    )
                     .child(
                         div()
                             .flex()

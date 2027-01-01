@@ -11,7 +11,7 @@ use gpui_kit::{App, Global};
 use steward::github::{self, Conversation, GitHub};
 use steward::rules;
 use steward::sync::Syncs;
-use steward::views::{self, PullRequest, Repository, Standing, Which};
+use steward::views::{self, Held, PullRequest, Repository, Standing, Until, Which};
 use steward_store::Store;
 use tokio::runtime::Handle;
 
@@ -164,6 +164,18 @@ impl Backend {
         self.read(move |store| {
             let rules = rules::load(&data, &owner, &name).map_err(shown)?;
             views::pull_request(store, &rules, &owner, &name, number).map_err(shown)
+        })
+    }
+
+    pub fn place_hold(
+        &self,
+        repository: &RepositoryName,
+        number: u64,
+        until: Until,
+    ) -> impl Future<Output = Result<Held, String>> + use<> {
+        let RepositoryName { owner, name } = repository.clone();
+        self.read(move |store| {
+            views::place_hold(store, &owner, &name, number, &until).map_err(shown)
         })
     }
 

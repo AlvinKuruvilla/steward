@@ -1,17 +1,15 @@
 //! The bar over the screen: the repository, its last sync, the keyboard shortcuts button and
 //! the box to read another repository.
 
-use gpui_kit::base::box_shadow;
-use gpui_kit::base::input::Input;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Focusable, FontWeight, Window, div, px};
+use gpui_kit::{AnyElement, Context, Window, div, px};
 use jiff::tz::TimeZone;
 use steward::views::Repository;
 
 use super::Shell;
 use crate::backend::RepositoryName;
 use crate::look::{Look, MONO};
-use crate::parts::{avatar, icon_button, row};
+use crate::parts::{avatar, failure, filled_button, icon_button, row, text_box};
 
 impl Shell {
     pub(super) fn header(
@@ -71,9 +69,7 @@ impl Shell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let focused = self.to_read.focus_handle(cx).is_focused(window);
         let empty = self.to_read.read(cx).value().trim().is_empty();
-        let hovered = look.foreground.opacity(0.8);
         row()
             .gap(px(8.))
             .children(
@@ -82,58 +78,22 @@ impl Shell {
                     .map(|problem| failure(problem, look)),
             )
             .child(
-                row()
+                text_box(&self.to_read, look, window, cx)
                     .h(px(32.))
                     .w(px(208.))
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(if focused { look.ring } else { look.input })
-                    // Opaque, because the ring is a shadow, so a translucent fill would let it
-                    // show through.
-                    .bg(look.background.blend(look.button))
-                    .when(focused, |field| {
-                        let ring = look.ring.opacity(0.5);
-                        field.shadow(vec![box_shadow(px(0.), px(0.), px(0.), px(3.), ring)])
-                    })
-                    .px(px(10.))
-                    .font_family(MONO)
                     .text_size(px(14.))
-                    .line_height(px(20.))
-                    .child(Input::new(&self.to_read)),
+                    .line_height(px(20.)),
             )
             .child(
-                row()
-                    .id("read")
-                    .h(px(28.))
-                    .rounded(px(8.))
-                    .bg(look.foreground)
-                    .px(px(10.))
-                    .text_size(px(12.8))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(look.background)
-                    .map(|button| {
-                        if empty {
-                            return button.opacity(0.5);
-                        }
-                        button
-                            .hover(move |style| style.bg(hovered))
-                            .on_click(cx.listener(|shell, _, window, cx| {
-                                shell.read_typed(window, cx);
-                            }))
+                filled_button("read", !empty, look)
+                    .when(!empty, |button| {
+                        button.on_click(cx.listener(|shell, _, window, cx| {
+                            shell.read_typed(window, cx);
+                        }))
                     })
                     .child("Read"),
             )
     }
-}
-
-fn failure(problem: &str, look: &Look) -> AnyElement {
-    div()
-        .min_w_0()
-        .truncate()
-        .text_size(px(12.))
-        .text_color(look.closed)
-        .child(problem.to_owned())
-        .into_any_element()
 }
 
 fn sync_state(repository: &Repository, look: &Look) -> Option<AnyElement> {
