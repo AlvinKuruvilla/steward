@@ -13,6 +13,8 @@ use steward::rules;
 use steward::sync::Syncs;
 use steward::views::{self, Held, PullRequest, Repository, Standing, Until, Which};
 use steward_store::Store;
+
+use crate::token;
 use tokio::runtime::Handle;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -72,18 +74,12 @@ fn shown(error: impl Display) -> String {
 }
 
 impl Backend {
-    /// Connects with the token in `GITHUB_TOKEN`.
-    ///
-    /// TODO(alvin): an installed app is not started from a shell, so it needs another way to
-    /// get a token.
+    /// Connects to GitHub with the token that [`token::find`] finds.
     pub fn new(data: PathBuf, runtime: Handle) -> Self {
-        let github = match std::env::var("GITHUB_TOKEN") {
-            Ok(token) if !token.is_empty() => {
-                let _inside = runtime.enter();
-                GitHub::new(token).map_err(shown)
-            }
-            _ => Err("GITHUB_TOKEN is not set".to_owned()),
-        };
+        let github = token::find().and_then(|token| {
+            let _inside = runtime.enter();
+            GitHub::new(token).map_err(shown)
+        });
         Self {
             data,
             github,

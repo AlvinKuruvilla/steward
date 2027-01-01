@@ -5,8 +5,8 @@
 //! ```
 //!
 //! It opens on the inbox, or on the pull request named. A theme given here is used once and
-//! not remembered. The database and `steward.toml` are read from `tmp/data` in the
-//! repository, unless `--data` names another directory.
+//! not remembered. `--data` names the directory that holds the database and `steward.toml`,
+//! in place of the default.
 
 mod answers;
 mod backend;
@@ -15,10 +15,12 @@ mod holds;
 mod images;
 mod inbox;
 mod look;
+mod menu;
 mod page;
 mod parts;
 mod shell;
 mod theme;
+mod token;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,16 +40,26 @@ use crate::shell::Shell;
 struct Arguments {
     dark: Option<bool>,
     /// The directory that holds `steward.db` and `steward.toml`.
-    ///
-    /// TODO(alvin): an installed app has no repository beside it, so it needs another default.
     data: PathBuf,
     subject: Option<Subject>,
+}
+
+/// Where the database is kept unless `--data` names another directory.
+///
+/// A debug build uses the repository's `tmp/data`, so that development never touches an
+/// installed copy's holds.
+fn default_data() -> anyhow::Result<PathBuf> {
+    if cfg!(debug_assertions) {
+        return Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../tmp/data"));
+    }
+    let home = std::env::home_dir().context("find the home directory")?;
+    Ok(home.join("Library/Application Support/dev.steward.app"))
 }
 
 fn arguments() -> anyhow::Result<Arguments> {
     let mut read = Arguments {
         dark: None,
-        data: Path::new(env!("CARGO_MANIFEST_DIR")).join("../tmp/data"),
+        data: default_data()?,
         subject: None,
     };
     let mut given = std::env::args().skip(1);
@@ -77,8 +89,11 @@ fn main() -> anyhow::Result<()> {
         subject,
     } = arguments()?;
     // Created before the first questions, because two that create it at the same time can
-    // fail.
-    Store::open(&data.join("steward.db")).context("open the database")?;
+    // fail. Each question opens the database again. If that open fails too, the screen shows
+    // why, so the error is only printed here.
+    if let Err(error) = Store::open(&data.join("steward.db")) {
+        eprintln!("could not open the database: {error}");
+    }
 
     // octocrab and reqwest need Tokio. GPUI runs an executor of its own.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -99,6 +114,7 @@ fn main() -> anyhow::Result<()> {
             Look::apply(dark.unwrap_or_else(|| theme::is_dark(&data, cx)), cx);
             cx.set_global(Backend::new(data, handle));
             Answers::install(cx);
+            menu::init(cx);
             inbox::init(cx);
             shell::init(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
