@@ -3,9 +3,7 @@
 set dotenv-load := true
 set quiet := true
 
-github_token := env("GITHUB_TOKEN", `gh auth token 2>/dev/null || echo ""`)
-
-# Where the app keeps its database. `window/src/main.rs` names it too.
+# Where a debug build keeps its database. `window/src/main.rs` names it too.
 data_dir := "tmp/data"
 
 default:
@@ -16,7 +14,11 @@ default:
 #
 # Run the app
 dev *args:
-    GITHUB_TOKEN={{github_token}} cargo run --manifest-path window/Cargo.toml -- {{args}}
+    cargo run --manifest-path window/Cargo.toml -- {{args}}
+
+# Build window/target/release/Steward.app
+package:
+    window/bundle/package.sh
 
 # A SQLite shell on the development database, for reading the log directly.
 db:

@@ -13,9 +13,9 @@ stream and tells a maintainer what is waiting on whom, with the events that say
 so.
 
 > [!NOTE]
-> Early development. Steward is a desktop app that runs from this repository
-> with `just dev`; there is no packaged build yet. [`ROADMAP.md`](ROADMAP.md)
-> says what each version has to prove.
+> Early development. Steward is a macOS app that you build from this repository;
+> there is no download yet. [`ROADMAP.md`](ROADMAP.md) says what each version has
+> to prove.
 
 ## Why
 
@@ -45,6 +45,19 @@ Each answer says where it came from: `EVENT` when the events alone decide it,
 - No contributor scores, rankings or promotion suggestions.
 - No language model anywhere near canonical state. See
   [`docs/design/0001-llm-boundary.md`](docs/design/0001-llm-boundary.md).
+
+## Install
+
+Requires macOS, Rust and [just](https://just.systems).
+
+```sh
+gh auth login       # once, with the GitHub CLI; Steward uses its token
+just package        # builds window/target/release/Steward.app
+```
+
+Move `Steward.app` to Applications. It keeps its database and `steward.toml` in
+`~/Library/Application Support/dev.steward.app`. `GITHUB_TOKEN`, where it is set,
+is used in place of the GitHub CLI's token.
 
 ## Development
 

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The source of Steward.icns: assets/steward.svg on a tile of the size and corner that
+       Apple's icon template gives, so that the mark shows on a dark Dock. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#fcfcfd"/>
+  <g transform="translate(212 196) scale(25)">
+    <rect x="2" y="4" width="20" height="4" rx="1.25" fill="#1c2024"/>
+    <rect x="2" y="10" width="14" height="4" rx="1.25" fill="#8b8d98"/>
+    <rect x="2.75" y="16.75" width="12.5" height="4.5" rx="1.5" fill="none" stroke="#8b8d98" stroke-width="1.5"/>
+  </g>
+</svg>
