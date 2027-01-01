@@ -1,6 +1,4 @@
 //! The hold on a pull request, or the form that places one.
-//!
-//! Sizes and spacing are those of `web/src/components/hold.tsx`.
 
 mod form;
 

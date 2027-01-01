@@ -5,19 +5,17 @@ set quiet := true
 
 github_token := env("GITHUB_TOKEN", `gh auth token 2>/dev/null || echo ""`)
 
-# Where a debug build keeps its database. `src-tauri/src/main.rs` names it too.
+# Where the app keeps its database. `window/src/main.rs` names it too.
 data_dir := "tmp/data"
 
 default:
     @just --list
 
-# The desktop app, with hot reload.
-dev:
-    GITHUB_TOKEN={{github_token}} web/node_modules/.bin/tauri dev
-
-# The GPUI trial. It opens on the inbox, or on the pull request in
-# `just window precogly/precogly#107`. `--dark` and `--light` choose the theme.
-window *args:
+# `just dev precogly/precogly#107` opens that pull request in place of the inbox.
+# `--dark` and `--light` choose the theme for one run.
+#
+# Run the app
+dev *args:
     GITHUB_TOKEN={{github_token}} cargo run --manifest-path window/Cargo.toml -- {{args}}
 
 # A SQLite shell on the development database, for reading the log directly.
@@ -35,12 +33,9 @@ test *args:
     cargo test {{args}}
 
 check:
-    cd web && pnpm exec tsc --noEmit -p tsconfig.app.json
     cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-    cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings
     cd window && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 fix:
     cargo fmt
-    cd src-tauri && cargo fmt
     cd window && cargo fmt

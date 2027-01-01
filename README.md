@@ -48,17 +48,16 @@ Each answer says where it came from: `EVENT` when the events alone decide it,
 
 ## Development
 
-Requires Rust, pnpm and [just](https://just.systems).
+Requires Rust and [just](https://just.systems).
 
 ```sh
-just dev            # the app, with hot reload; its database is in tmp/data
-just check          # types in TypeScript; format, lint and tests in Rust
+just dev            # the app; its database is in tmp/data
+just check          # format, lint and tests
 just db             # a SQLite shell on the development database
 ```
 
-The app is a Tauri window (`src-tauri/`) around the interface (`web/`). The
-interface calls the commands in `src-tauri/src/main.rs`, which use the crates in
-`crates/`.
+The app (`window/`) draws its screens with [GPUI](https://www.gpui.rs) and uses the
+crates in `crates/`. It has been run only on macOS.
 
 Tests use recorded data, and the GitHub client's tests serve it from a local
 server, so they need no internet connection and no token. Each one gets its own

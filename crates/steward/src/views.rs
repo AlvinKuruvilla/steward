@@ -1,11 +1,8 @@
 //! What each screen shows, worked out from the database and the rules.
-//!
-//! The types serialize to the shapes in `web/src/api.ts`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use steward_core::holds::{self, Condition, Evidence, Hold, Reaction, Tag, parse_tag};
 use steward_core::model::Event;
@@ -50,7 +47,7 @@ pub enum Error {
 }
 
 /// A repository in the list of them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repository {
     pub owner: String,
     pub name: String,
@@ -61,7 +58,7 @@ pub struct Repository {
 }
 
 /// Where a pull request is, what put it there, and what it is about.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Standing {
     pub number: u64,
     pub title: Option<String>,
@@ -83,7 +80,7 @@ pub struct Standing {
 }
 
 /// A maintainer's latest comment or review.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LastReply {
     pub by: String,
     pub at: Timestamp,
@@ -91,8 +88,7 @@ pub struct LastReply {
 }
 
 /// What a hold waits for, as the interface writes it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Until {
     /// A version being tagged: `0.6.0`, or `tokio-util-0.7.21` with a package.
     Version { version: String },
@@ -103,7 +99,7 @@ pub enum Until {
 }
 
 /// What a pull request is held for, and what lifted the hold if it has lifted.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Held {
     pub until: Until,
     pub placed_at: Timestamp,
@@ -115,7 +111,7 @@ pub struct Held {
 }
 
 /// A pull request's own page: where it stands, how it got there, and the evidence.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullRequest {
     pub standing: Standing,
     pub episodes: Vec<Episode>,
@@ -123,7 +119,7 @@ pub struct PullRequest {
 }
 
 /// One stretch of a pull request's life, in one state.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Episode {
     pub start: Timestamp,
     /// `None` for the last one, even if the pull request is finished.
@@ -134,7 +130,7 @@ pub struct Episode {
 }
 
 /// One event, as evidence.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moment {
     /// The event's `source_id`.
     pub id: String,

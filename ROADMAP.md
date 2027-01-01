@@ -18,7 +18,7 @@ can be re-measured.
 | Backend | Rust | See [`docs/design/0005-rust-crates.md`](docs/design/0005-rust-crates.md). |
 | GitHub API | REST, via `octocrab` | GraphQL is used only for tags and reactions. REST names the team on a review request, which GraphQL nulls; it costs `willCloseTarget` and an id on cross-references. |
 | Store | SQLite | Replaced PostgreSQL on 2026-09-23. See *Why SQLite and a desktop app*. |
-| Deployment | desktop app, Tauri | One installer. No CLI and no browser build: syncing, the raw event stream and the debug log live in the app. |
+| Deployment | desktop app, GPUI | One installer. No CLI and no browser build: syncing, the raw event stream and the debug log live in the app. |
 | LLM policy | hard architectural boundary | [`docs/design/0001-llm-boundary.md`](docs/design/0001-llm-boundary.md) |
 | Look | OpenWork's surface, GitHub's density | [`docs/design/0002-visual-language.md`](docs/design/0002-visual-language.md) |
 
@@ -48,8 +48,8 @@ The invariant carries over unchanged:
 
 V1 has to keep proving it in CI.
 
-The backend is Rust, in the window's own process. The interface calls it through
-Tauri commands, so there is no port and no token to protect one.
+The backend is Rust, in the window's own process. The screens call it
+directly, so there is no port and no token to protect one.
 
 ---
 

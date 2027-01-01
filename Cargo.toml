@@ -1,7 +1,8 @@
 [workspace]
 members = ["crates/core", "crates/steward", "crates/store"]
-# The desktop shell and the GPUI trial are workspaces of their own, each with a lockfile.
-exclude = ["src-tauri", "window"]
+# The window is a workspace of its own, so that GPUI's dependencies stay out of this
+# lockfile.
+exclude = ["window"]
 resolver = "3"
 
 [workspace.package]

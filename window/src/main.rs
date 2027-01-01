@@ -1,4 +1,4 @@
-//! Steward's window, drawn with GPUI to look like the web interface.
+//! Steward's desktop app.
 //!
 //! ```text
 //! steward-window [--dark | --light] [--data <directory>] [precogly/precogly#107]
@@ -37,6 +37,9 @@ use crate::shell::Shell;
 
 struct Arguments {
     dark: Option<bool>,
+    /// The directory that holds `steward.db` and `steward.toml`.
+    ///
+    /// TODO(alvin): an installed app has no repository beside it, so it needs another default.
     data: PathBuf,
     subject: Option<Subject>,
 }
@@ -106,6 +109,7 @@ fn main() -> anyhow::Result<()> {
                     size(px(1280.), px(820.)),
                     cx,
                 ))),
+                window_min_size: Some(size(px(720.), px(480.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Steward".into()),
                     ..Default::default()

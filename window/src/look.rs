@@ -1,6 +1,9 @@
-//! The web interface's colours and type, for GPUI.
+//! Steward's colours and type, for GPUI.
 //!
-//! The values are those of `web/src/styles/slate.css` and `web/src/index.css`.
+//! The neutral colours are from Radix's slate scale, which gives light and dark parity and
+//! alpha variants without hand-mixing. The colours of states are from GitHub's Primer,
+//! because maintainers already read green as open and purple as merged. The full argument is
+//! in `docs/design/0002-visual-language.md`.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -15,7 +18,7 @@ use gpui_kit::{
 pub const SANS: &str = "Geist";
 pub const MONO: &str = "Geist Mono";
 
-/// The colours a screen is drawn in, by the role each has in the stylesheet.
+/// The colours a screen is drawn in, by role.
 #[derive(Clone, Copy)]
 pub struct Look {
     pub dark: bool,
@@ -136,7 +139,7 @@ impl Look {
         cx.refresh_windows();
     }
 
-    /// How text people wrote is set: `.written` in the stylesheet.
+    /// How text people wrote is set.
     pub fn written(&self) -> TextViewStyle {
         let mut code_block = StyleRefinement::default()
             .bg(self.muted)
@@ -164,7 +167,7 @@ impl Look {
             .with_inline_code_style(
                 StyleRefinement::default()
                     .text_size(px(12.32))
-                    // Geist Mono draws `->` as one arrow. The web interface does not.
+                    // Geist Mono draws `->` as one arrow.
                     .font_features(FontFeatures(Arc::new(vec![("liga".to_owned(), 0)])))
                     .bg(self.muted)
                     .rounded(px(6.))
@@ -175,7 +178,7 @@ impl Look {
 
     /// The text, fill and border of a label's chip, from the label's own colour.
     ///
-    /// The formulas are Primer's, as `.chip` in the stylesheet has them.
+    /// The formulas are Primer's.
     pub fn chip(&self, hex: &str) -> Option<(Hsla, Hsla, Hsla)> {
         let fill = rgb(u32::from_str_radix(hex, 16).ok()?);
         let Rgba { r, g, b, .. } = fill;
