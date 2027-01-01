@@ -73,6 +73,9 @@ fn shown(error: impl Display) -> String {
 
 impl Backend {
     /// Connects with the token in `GITHUB_TOKEN`.
+    ///
+    /// TODO(alvin): an installed app is not started from a shell, so it needs another way to
+    /// get a token.
     pub fn new(data: PathBuf, runtime: Handle) -> Self {
         let github = match std::env::var("GITHUB_TOKEN") {
             Ok(token) if !token.is_empty() => {

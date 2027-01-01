@@ -138,7 +138,7 @@ fn item(
 
 /// Steward's mark: the rows of an event log, with the one still open drawn as an outline.
 ///
-/// `web/src/components/mark.tsx` draws it in a square of 24. It is three quarters of that.
+/// `assets/steward.svg` draws it in a square of 24. It is three quarters of that.
 fn mark(look: &Look) -> impl IntoElement + use<> {
     let bar = |top: f32, width: f32, height: f32| {
         div()

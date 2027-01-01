@@ -1,7 +1,7 @@
 # 0002 — What Steward looks like
 
 Status: accepted, 2026-09-21. Amended 2026-09-22: diagrams render,
-and the stack is named.
+and the stack is named. Amended 2026-12-31: GPUI draws the screens.
 
 Steward should look like OpenWork's surface wrapped around GitHub's density. Both
 halves are real products with published tokens, so this document names values
@@ -67,7 +67,7 @@ evidence and should not look like an alert.
 
 ## Typography carries the trust boundary
 
-Two faces, one family: **Geist Variable** for chrome and prose, **Geist Mono**
+Two faces, one family: **Geist** for chrome and prose, **Geist Mono**
 for everything derived.
 
 Inside a content area the rule is strict, and it is the visual form of
@@ -164,16 +164,13 @@ either trust or abandon.
 
 ## What renders it
 
-Vite, React, React Router, Tailwind and shadcn, with Geist from Fontsource --
-the stack `different-ai/openwork` runs in `apps/app`, which is where the tokens
-above were read from. Not Next.js: openwork uses that for `apps/review` and its
-marketing surfaces, and it would put a Node server inside the desktop app to
-render a tool that is local and single-user.
+GPUI draws every screen in the app's own process, with Geist built into the
+binary. Text boxes, menus and dialogs are the unstyled ones from `gpui-kit`, drawn
+with the values above. Its styled components have a look of their own, so they are
+not used.
 
-Everything in openwork outside `/ee` is MIT, so components and tokens can be
-lifted with the notice attached. `/ee` is a separate proprietary licence.
-
-The built assets are static and ship inside the app, so there is no server.
+Everything in openwork outside `/ee` is MIT, so tokens can be lifted with the
+notice attached. `/ee` is a separate proprietary licence.
 
 ## Trade-offs
 

@@ -13,8 +13,8 @@ database, `steward` reads GitHub and joins the other two, and the window draws t
 screens.
 
 ```text
- crates/core       crates/store      crates/steward             src-tauri, later GPUI
- steward-core      steward-store     steward                    the window
+ crates/core       crates/store      crates/steward             window
+ steward-core      steward-store     steward                    steward-window
  ------------      -------------     -------                    ------------
  model             connection        github  fetch, normalize
  state      <----  migrations  <---- sync                 <---- screens
@@ -30,14 +30,16 @@ screens.
 | `steward-core` | none: code that tries fails to compile | none: code that tries fails to compile | none: code that tries fails to compile |
 | `steward-store` | no HTTP client in its `Cargo.toml`; only review catches use of the standard library's sockets | `steward.db` | yes |
 | `steward` | GitHub's API | `steward.toml` | yes |
-| the window | avatars, and images in pull request text | none | yes |
+| the window | avatars, and images in pull request text | `theme` | yes |
 
 `normalize` is in `steward` because it reads GitHub's response types. The core
 takes its own types: `Event`, `Tag`, `Reaction` and maintainers' logins.
 
 `views` works out what a screen shows: a pull request's standing, its
-intervals and its hold. Tauri commands and GPUI screens both call it, so the two
-windows show the same answers.
+intervals and its hold.
+
+`steward-window` is a Cargo workspace of its own, so that GPUI's dependencies stay out
+of the lockfile the other crates share.
 
 ## What keeps the core offline
 
@@ -65,14 +67,6 @@ its own database file.
   without the feature contains no model code.
 - `steward-store` keeps the SQLite authorizer that denies `ATTACH`. `rusqlite` supports
   one through its `hooks` feature.
-
-## The interface
-
-The GPUI window looks the same as the web interface: the same screens, layout,
-spacing, type and colours, in both themes. [`0002`](0002-visual-language.md) and the
-running web interface are the reference. The first trial of GPUI is to render one
-long pull request conversation and compare it side by side with screenshots of the
-web version.
 
 ## Trade-offs
 

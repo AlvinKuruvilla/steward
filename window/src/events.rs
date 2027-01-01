@@ -1,7 +1,4 @@
 //! Puts a pull request's events in words, and each state after the event that caused it.
-//!
-//! The rules are those of `web/src/components/timeline.tsx`, except that a state is still
-//! placed when another event shares its second with the opening.
 
 use jiff::Timestamp;
 use scraper::{Html, Node};

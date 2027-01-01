@@ -6,42 +6,7 @@ on:
   pull_request:
 
 jobs:
-  web:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          # The major version used in local development.
-          version: 9
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      # Two Dependabot updates can merge without a conflict and still leave a
-      # lockfile that `pnpm install` rejects.
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm build
-
-  # The app is outside the workspace, so the `rust` job does not build it. On macOS,
-  # because Tauri needs WebKit packages installed first on Linux.
-  desktop:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup update stable --no-self-update
-      # Tauri's macro fails if the directory of the built interface does not exist.
-      - run: mkdir -p web/dist
-      - run: cargo fmt --check
-        working-directory: src-tauri
-      - run: cargo clippy --locked --all-targets -- -D warnings
-        working-directory: src-tauri
-
+  # The window is outside the workspace, so the `rust` job does not build it.
   window:
     runs-on: macos-latest
     defaults:

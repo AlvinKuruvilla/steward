@@ -1,7 +1,4 @@
 //! One pull request: who it waits on now, then the timeline that led there.
-//!
-//! Sizes and spacing are those of `web/src/routes/pull-request.tsx` and
-//! `web/src/components/timeline.tsx`, whose Tailwind steps are 4px each.
 
 mod hold;
 mod timeline;
