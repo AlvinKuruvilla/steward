@@ -1,11 +1,12 @@
-//! The small elements the screens share: rows, icons, buttons, tooltips, links, avatars,
-//! rendered comment text, state marks and label chips.
+//! The small elements the screens share: rows, icons, buttons, text boxes, errors, tooltips,
+//! links, avatars, rendered comment text, state marks and label chips.
 
-use gpui_kit::base::TextView;
+use gpui_kit::base::input::{Input, InputState};
+use gpui_kit::base::{TextView, box_shadow};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, FontWeight, Hsla, SharedString,
-    Stateful, Window, div, img, px, relative, svg,
+    AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, Entity, Focusable, FontWeight,
+    Hsla, SharedString, Stateful, Window, div, img, px, relative, svg,
 };
 use steward_core::state::{BlockedOn, Derivation, WorkflowState};
 
@@ -39,6 +40,62 @@ pub fn button(id: &'static str, look: &Look) -> Stateful<Div> {
         .line_height(px(16.))
         .font_weight(FontWeight::MEDIUM)
         .hover(move |style| style.bg(look.muted).text_color(look.foreground))
+}
+
+/// The button that submits a form.
+pub fn filled_button(id: &'static str, enabled: bool, look: &Look) -> Stateful<Div> {
+    let hovered = look.foreground.opacity(0.8);
+    row()
+        .id(id)
+        .flex_none()
+        .h(px(28.))
+        .rounded(px(8.))
+        .bg(look.foreground)
+        .px(px(10.))
+        .text_size(px(12.8))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(look.background)
+        .map(|button| {
+            if enabled {
+                button.hover(move |style| style.bg(hovered))
+            } else {
+                button.opacity(0.5)
+            }
+        })
+}
+
+/// The border and fill of a control, with a ring around it while `ringed`.
+pub fn control(ringed: bool, look: &Look) -> Div {
+    row()
+        .flex_none()
+        .border_1()
+        .border_color(if ringed { look.ring } else { look.input })
+        // Opaque, because the ring is a shadow, so a translucent fill would let it show
+        // through.
+        .bg(look.background.blend(look.button))
+        .when(ringed, |control| {
+            let ring = look.ring.opacity(0.5);
+            control.shadow(vec![box_shadow(px(0.), px(0.), px(0.), px(3.), ring)])
+        })
+}
+
+/// A text box in the monospaced font. Callers set its size and its text's.
+pub fn text_box(input: &Entity<InputState>, look: &Look, window: &Window, cx: &App) -> Div {
+    control(input.focus_handle(cx).is_focused(window), look)
+        .rounded(px(10.))
+        .px(px(10.))
+        .font_family(MONO)
+        .child(Input::new(input))
+}
+
+pub fn failure(problem: &str, look: &Look) -> AnyElement {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_size(px(12.))
+        .text_color(look.closed)
+        .child(problem.to_owned())
+        .into_any_element()
 }
 
 /// A square button with only an icon, which `hint` explains.
